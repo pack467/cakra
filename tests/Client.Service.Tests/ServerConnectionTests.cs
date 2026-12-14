@@ -140,10 +140,12 @@ public sealed class ServerConnectionTests : IDisposable
         await transport.SimulateIncomingCommandAsync(new LockCommand(cmdId, clock.GetUtcNow()));
         executedCommands.Should().ContainSingle(id => id == cmdId);
 
-        // Simulate HubException on LoginRequest (e.g. Stage 11 not enabled yet) -> handled safely without crashing!
+        // Simulate HubException on LoginRequest (e.g. wrong PIN / insufficient balance) -> handled safely, returns to Locked, and notifies Shell!
         transport.ThrowHubExceptionOnLogin = true;
         var loginOk = await conn.SendLoginRequestAsync(new LoginRequest("user", "1234"), cts.Token);
         loginOk.Should().BeFalse();
+        sm.CurrentState.Should().Be(ClientSessionState.Locked);
+        shellSink.Messages.Should().Contain(m => !string.IsNullOrWhiteSpace(m));
 
         // Simulate reconnect cycle: Active -> Reconnecting (Offline) -> TamperEvent queued -> Reconnected (restores Active & flushes queue!).
         sm.TryTransition(ClientSessionState.Authenticating, "auth");
