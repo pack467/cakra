@@ -118,6 +118,12 @@ public sealed class PostgresModelTests
         userEntity.Should().NotBeNull();
         var userColumns = userEntity!.GetProperties().Select(p => p.GetColumnName()).ToList();
         userColumns.Should().Contain(["security_stamp", "two_factor_enabled", "pending_totp_secret_enc", "last_totp_time_step", "created_at"]);
+
+        var deviceColumns = db.Model.FindEntityType(typeof(Device))!.GetProperties().Select(p => p.GetColumnName()).ToList();
+        deviceColumns.Should().Contain(["hostname", "machine_fingerprint", "created_at", "revoked_at"]);
+
+        var tokenColumns = db.Model.FindEntityType(typeof(PairingToken))!.GetProperties().Select(p => p.GetColumnName()).ToList();
+        tokenColumns.Should().Contain(["max_uses", "used_count", "label", "default_group_id", "created_at", "created_by", "revoked_at"]);
     }
 
     [Fact]

@@ -8,9 +8,13 @@ public sealed class Device
 
     public string Name { get; set; } = string.Empty;
 
+    public string? Hostname { get; set; }
+
     public Guid? GroupId { get; set; }
 
     public string Mac { get; set; } = string.Empty;
+
+    public string? MachineFingerprint { get; set; }
 
     public string? Ip { get; set; }
 
@@ -21,6 +25,10 @@ public sealed class Device
     public DateTimeOffset? LastSeenAt { get; set; }
 
     public string? ClientVersion { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset? RevokedAt { get; set; }
 
     public DeviceGroup? Group { get; set; }
 }

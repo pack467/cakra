@@ -142,9 +142,19 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("client_version");
 
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("TEXT")
                         .HasColumnName("group_id");
+
+                    b.Property<string>("Hostname")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("hostname");
 
                     b.Property<string>("Ip")
                         .HasMaxLength(64)
@@ -161,11 +171,20 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("mac");
 
+                    b.Property<string>("MachineFingerprint")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("machine_fingerprint");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
+
+                    b.Property<string>("RevokedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("revoked_at");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER")
@@ -183,6 +202,9 @@ namespace Server.Data.Migrations.Sqlite
                     b.HasIndex("Mac")
                         .IsUnique()
                         .HasDatabaseName("ix_devices_mac");
+
+                    b.HasIndex("MachineFingerprint")
+                        .HasDatabaseName("ix_devices_machine_fingerprint");
 
                     b.ToTable("devices", (string)null);
                 });
@@ -272,10 +294,37 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DefaultGroupId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("default_group_id");
+
                     b.Property<string>("ExpiresAt")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("label");
+
+                    b.Property<int>("MaxUses")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("max_uses");
+
+                    b.Property<string>("RevokedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("revoked_at");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -287,7 +336,13 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("used_at");
 
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("used_count");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("DefaultGroupId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique()
@@ -856,6 +911,16 @@ namespace Server.Data.Migrations.Sqlite
                         .WithMany()
                         .HasForeignKey("PricingProfileId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Server.Core.Devices.PairingToken", b =>
+                {
+                    b.HasOne("Server.Core.Devices.DeviceGroup", "DefaultGroup")
+                        .WithMany()
+                        .HasForeignKey("DefaultGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DefaultGroup");
                 });
 
             modelBuilder.Entity("Server.Core.Members.LedgerEntry", b =>

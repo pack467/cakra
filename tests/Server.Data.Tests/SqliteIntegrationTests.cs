@@ -604,6 +604,64 @@ public sealed class SqliteIntegrationTests : IAsyncLifetime
         saved.CreatedAt.Should().Be(createdAt.ToUniversalTime());
     }
 
+    [Fact]
+    public async Task DeviceAndPairingTokenStage07ColumnsPersistAndRoundTripViaMigrations()
+    {
+        using var provider = BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        await db.Database.MigrateAsync();
+
+        var now = new DateTimeOffset(2026, 12, 14, 21, 0, 0, TimeSpan.FromHours(7));
+        var group = new DeviceGroup { Name = "VIP-Schema", PcClass = PcClass.VIP };
+        db.DeviceGroups.Add(group);
+
+        var token = new PairingToken
+        {
+            TokenHash = "sha256-pairing-token-hash",
+            MaxUses = 5,
+            UsedCount = 1,
+            Label = "Batch PC VIP",
+            DefaultGroupId = group.Id,
+            CreatedAt = now,
+            CreatedBy = "owner",
+            ExpiresAt = now.AddHours(24),
+            UsedAt = now.AddMinutes(5),
+        };
+        var device = new Device
+        {
+            Name = "VIP-01",
+            Hostname = "DESKTOP-VIP01",
+            Mac = "AA:BB:CC:DD:EE:11",
+            MachineFingerprint = "fp-machine-001",
+            GroupId = group.Id,
+            TokenHash = "sha256-device-secret-hash",
+            CreatedAt = now,
+            RevokedAt = now.AddHours(2),
+        };
+        db.PairingTokens.Add(token);
+        db.Devices.Add(device);
+        await db.SaveChangesAsync();
+
+        await using var verifyScope = provider.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+
+        var savedToken = await verifyDb.PairingTokens.AsNoTracking().SingleAsync(t => t.Id == token.Id);
+        savedToken.MaxUses.Should().Be(5);
+        savedToken.UsedCount.Should().Be(1);
+        savedToken.Label.Should().Be("Batch PC VIP");
+        savedToken.DefaultGroupId.Should().Be(group.Id);
+        savedToken.CreatedBy.Should().Be("owner");
+        savedToken.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
+        savedToken.CreatedAt.Should().Be(now.ToUniversalTime());
+
+        var savedDevice = await verifyDb.Devices.AsNoTracking().SingleAsync(d => d.Id == device.Id);
+        savedDevice.Hostname.Should().Be("DESKTOP-VIP01");
+        savedDevice.MachineFingerprint.Should().Be("fp-machine-001");
+        savedDevice.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
+        savedDevice.RevokedAt.Should().Be(now.AddHours(2).ToUniversalTime());
+    }
+
     private ServiceProvider BuildServiceProvider()
     {
         var configuration = new ConfigurationBuilder()

@@ -145,9 +145,18 @@ namespace Server.Data.Migrations.Postgres
                         .HasColumnType("character varying(32)")
                         .HasColumnName("client_version");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
                     b.Property<Guid?>("GroupId")
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
+
+                    b.Property<string>("Hostname")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("hostname");
 
                     b.Property<string>("Ip")
                         .HasMaxLength(64)
@@ -164,11 +173,20 @@ namespace Server.Data.Migrations.Postgres
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mac");
 
+                    b.Property<string>("MachineFingerprint")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("machine_fingerprint");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer")
@@ -186,6 +204,9 @@ namespace Server.Data.Migrations.Postgres
                     b.HasIndex("Mac")
                         .IsUnique()
                         .HasDatabaseName("ix_devices_mac");
+
+                    b.HasIndex("MachineFingerprint")
+                        .HasDatabaseName("ix_devices_machine_fingerprint");
 
                     b.ToTable("devices", (string)null);
                 });
@@ -274,9 +295,35 @@ namespace Server.Data.Migrations.Postgres
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DefaultGroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_group_id");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("MaxUses")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_uses");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -288,7 +335,13 @@ namespace Server.Data.Migrations.Postgres
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("used_at");
 
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("used_count");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("DefaultGroupId");
 
                     b.HasIndex("TokenHash")
                         .IsUnique()
@@ -853,6 +906,16 @@ namespace Server.Data.Migrations.Postgres
                         .WithMany()
                         .HasForeignKey("PricingProfileId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Server.Core.Devices.PairingToken", b =>
+                {
+                    b.HasOne("Server.Core.Devices.DeviceGroup", "DefaultGroup")
+                        .WithMany()
+                        .HasForeignKey("DefaultGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DefaultGroup");
                 });
 
             modelBuilder.Entity("Server.Core.Members.LedgerEntry", b =>
