@@ -22,6 +22,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      '/hubs': {
+        target: 'https://localhost:5443',
+        changeOrigin: true,
+        secure: false,
+        ws: true,
+      },
     },
   },
   test: {

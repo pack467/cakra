@@ -263,12 +263,27 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
         return clientSessionGateway.HandleLogoutRequestAsync(deviceId, Context.ConnectionAborted);
     }
 
-    public Task ChatMessage(ChatMessage message)
+    public async Task ChatMessage(ChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         var deviceId = GetAuthenticatedDeviceId();
         LogClientEventReceived("ChatMessage", deviceId);
-        return Task.CompletedTask;
+
+        var text = string.IsNullOrWhiteSpace(message.Text)
+            ? "Operator dipanggil oleh pelanggan."
+            : Truncate(message.Text.Trim(), 300);
+
+        var deviceName = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.Id == deviceId)
+            .Select(d => d.Name)
+            .SingleOrDefaultAsync(Context.ConnectionAborted)
+            .ConfigureAwait(false);
+
+        var detail = string.IsNullOrWhiteSpace(deviceName) ? text : $"{deviceName}: {text}";
+        await dashboardNotifier.NotifyAlertRaisedAsync(
+            new AlertRaisedEvent(deviceId, "Info", "OperatorCalled", detail, timeProvider.GetUtcNow()),
+            Context.ConnectionAborted).ConfigureAwait(false);
     }
 
     public Task Telemetry(Telemetry message)

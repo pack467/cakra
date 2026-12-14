@@ -279,6 +279,19 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
                 && alertEvents.Any(a => a.Kind == "shell_killed" && a.Severity == "Critical"),
             eventSignal);
 
+        // 4b. ChatMessage (Call Operator) -> DashboardHub receives AlertRaised("OperatorCalled").
+        await clientHub1.InvokeAsync(
+            nameof(IClientHub.ChatMessage),
+            new ChatMessage("Minta bantuan headset"));
+
+        await WaitForConditionAsync(
+            () => alertEvents.Any(a =>
+                a.Kind == "OperatorCalled"
+                && a.Severity == "Info"
+                && a.DeviceId == paired.DeviceId
+                && a.Detail.Contains("Minta bantuan headset", StringComparison.Ordinal)),
+            eventSignal);
+
         await using (var auditScope = factory.Services.CreateAsyncScope())
         {
             var db = auditScope.ServiceProvider.GetRequiredService<BillingDbContext>();
