@@ -15,6 +15,11 @@ function renderAt(
   vi.spyOn(api, 'getPublicInfo').mockResolvedValue(publicInfo)
   vi.spyOn(api, 'getMe').mockResolvedValue(user)
   vi.spyOn(api, 'listUsers').mockResolvedValue(user ? [user] : [])
+  vi.spyOn(api, 'listDevices').mockResolvedValue([])
+  vi.spyOn(api, 'listDeviceGroups').mockResolvedValue([])
+  vi.spyOn(api, 'listPairingTokens').mockResolvedValue([])
+  vi.spyOn(api, 'listPricingProfiles').mockResolvedValue([])
+  vi.spyOn(api, 'listPolicies').mockResolvedValue([])
   vi.spyOn(api, 'setupTwoFactor').mockResolvedValue({
     manualSecret: 'JBSWY3DPEHPK3PXP',
     otpAuthUri: 'otpauth://totp/Cakra:owner?secret=JBSWY3DPEHPK3PXP&issuer=Cakra',
@@ -94,13 +99,23 @@ describe('Route guards and role-based UI', () => {
 
     expect(await screen.findByRole('heading', { name: /beranda/i })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /pengguna/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^pc$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /grup pc/i })).not.toBeInTheDocument()
 
     cleanup()
     renderAt('/users', readyInfo, operatorUser)
     expect(await screen.findByRole('heading', { name: /403/i })).toBeInTheDocument()
+
+    cleanup()
+    renderAt('/devices', readyInfo, operatorUser)
+    expect(await screen.findByRole('heading', { name: /403/i })).toBeInTheDocument()
+
+    cleanup()
+    renderAt('/device-groups', readyInfo, operatorUser)
+    expect(await screen.findByRole('heading', { name: /403/i })).toBeInTheDocument()
   })
 
-  it('shows Users nav and allows Admin to view Users page without Owner creation role option', async () => {
+  it('shows Users, PC, and Device Groups nav for Admin and allows opening /devices and /device-groups', async () => {
     const adminUser: AuthUser = {
       id: '01900000-0000-7000-8000-000000000003',
       username: 'admin1',
@@ -115,11 +130,21 @@ describe('Route guards and role-based UI', () => {
 
     expect(await screen.findByRole('heading', { name: /manajemen pengguna/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /pengguna/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^pc$/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /grup pc/i })).toBeInTheDocument()
 
     const roleSelect = screen.getByLabelText(/peran/i)
     expect(roleSelect).toHaveTextContent('Operator')
     expect(roleSelect).toHaveTextContent('Admin')
     expect(roleSelect).not.toHaveTextContent('Owner')
+
+    cleanup()
+    renderAt('/devices', readyInfo, adminUser)
+    expect(await screen.findByRole('heading', { name: /manajemen pc/i })).toBeInTheDocument()
+
+    cleanup()
+    renderAt('/device-groups', readyInfo, adminUser)
+    expect(await screen.findByRole('heading', { level: 1, name: /^grup pc$/i })).toBeInTheDocument()
   })
 
   it('allows Owner with active 2FA to see all roles including Owner and disables last-Owner deactivation', async () => {

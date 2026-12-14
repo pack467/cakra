@@ -1,4 +1,4 @@
-import { Home, LogOut, Monitor, ShieldCheck, Users } from 'lucide-react'
+import { Home, Layers, LogOut, Monitor, ShieldCheck, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, Outlet } from 'react-router'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
@@ -15,6 +15,14 @@ export function DashboardLayout() {
 
   const navItems = [
     { to: '/', label: t('nav.home'), icon: Home, visible: true, end: true },
+    { to: '/devices', label: t('nav.devices'), icon: Monitor, visible: canManage, end: false },
+    {
+      to: '/device-groups',
+      label: t('nav.deviceGroups'),
+      icon: Layers,
+      visible: canManage,
+      end: false,
+    },
     { to: '/users', label: t('nav.users'), icon: Users, visible: canManage, end: false },
     { to: '/setup-2fa', label: t('nav.twoFactor'), icon: ShieldCheck, visible: true, end: false },
   ]

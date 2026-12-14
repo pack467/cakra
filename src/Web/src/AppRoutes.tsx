@@ -7,6 +7,8 @@ import {
   SetupRouteGuard,
   TwoFactorSetupGuard,
 } from '@/components/RouteGuards'
+import { DeviceGroupsPage } from '@/pages/DeviceGroupsPage'
+import { DevicesPage } from '@/pages/DevicesPage'
 import { ForbiddenPage } from '@/pages/ForbiddenPage'
 import { HomePage } from '@/pages/HomePage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -34,6 +36,8 @@ export function AppRoutes() {
           <Route element={<DashboardLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route element={<ProtectedRouteGuard allowedRoles={['Admin', 'Owner']} />}>
+              <Route path="/devices" element={<DevicesPage />} />
+              <Route path="/device-groups" element={<DeviceGroupsPage />} />
               <Route path="/users" element={<UsersPage />} />
             </Route>
           </Route>

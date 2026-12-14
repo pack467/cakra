@@ -1,4 +1,74 @@
 export type UserRole = 'Operator' | 'Admin' | 'Owner'
+export type PcClass = 'Regular' | 'VIP' | 'Console'
+export type DeviceStatus = 'Offline' | 'Locked' | 'InUse' | 'Expiring' | 'Maintenance' | 'Tamper'
+
+export interface LookupOption {
+  id: string
+  name: string
+}
+
+export interface DeviceGroupItem {
+  id: string
+  name: string
+  pcClass: PcClass
+  pricingProfileId: string | null
+  pricingProfileName: string | null
+  policyId: string | null
+  policyName: string | null
+  deviceCount: number
+}
+
+export interface DeviceGroupPayload {
+  name: string
+  pcClass: PcClass
+  pricingProfileId: string | null
+  policyId: string | null
+}
+
+export interface DeviceItem {
+  id: string
+  name: string
+  hostname: string | null
+  mac: string
+  ip: string | null
+  groupId: string | null
+  groupName: string | null
+  pcClass: PcClass | null
+  status: DeviceStatus
+  clientVersion: string | null
+  lastSeenAt: string | null
+  createdAt: string
+  revokedAt: string | null
+  isPaired: boolean
+  isRevoked: boolean
+}
+
+export interface PairingTokenItem {
+  id: string
+  label: string | null
+  maxUses: number
+  usedCount: number
+  defaultGroupId: string | null
+  defaultGroupName: string | null
+  createdBy: string | null
+  createdAt: string
+  expiresAt: string
+  usedAt: string | null
+  revokedAt: string | null
+  status: 'Active' | 'Exhausted' | 'Expired' | 'Revoked'
+}
+
+export interface CreatePairingTokenPayload {
+  maxUses: number
+  expiresInHours: number
+  label: string | null
+  defaultGroupId: string | null
+}
+
+export interface CreatedPairingToken {
+  token: PairingTokenItem
+  plaintextToken: string
+}
 
 export interface PublicSystemInfo {
   cafeName: string
@@ -269,6 +339,74 @@ export const api = {
   deactivateUser(userId: string): Promise<void> {
     return apiRequest<void>(`/api/users/${userId}`, {
       method: 'DELETE',
+    })
+  },
+
+  listPricingProfiles(): Promise<LookupOption[]> {
+    return apiRequest<LookupOption[]>('/api/pricing/profiles')
+  },
+
+  listPolicies(): Promise<LookupOption[]> {
+    return apiRequest<LookupOption[]>('/api/policies')
+  },
+
+  listDeviceGroups(): Promise<DeviceGroupItem[]> {
+    return apiRequest<DeviceGroupItem[]>('/api/device-groups')
+  },
+
+  createDeviceGroup(payload: DeviceGroupPayload): Promise<DeviceGroupItem> {
+    return apiRequest<DeviceGroupItem>('/api/device-groups', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  updateDeviceGroup(id: string, payload: DeviceGroupPayload): Promise<DeviceGroupItem> {
+    return apiRequest<DeviceGroupItem>(`/api/device-groups/${id}`, {
+      method: 'PUT',
+      body: payload,
+    })
+  },
+
+  deleteDeviceGroup(id: string): Promise<void> {
+    return apiRequest<void>(`/api/device-groups/${id}`, {
+      method: 'DELETE',
+    })
+  },
+
+  listDevices(): Promise<DeviceItem[]> {
+    return apiRequest<DeviceItem[]>('/api/devices')
+  },
+
+  updateDevice(id: string, payload: { name: string; groupId: string | null }): Promise<DeviceItem> {
+    return apiRequest<DeviceItem>(`/api/devices/${id}`, {
+      method: 'PUT',
+      body: payload,
+    })
+  },
+
+  revokeDevice(id: string): Promise<DeviceItem> {
+    return apiRequest<DeviceItem>(`/api/devices/${id}/revoke`, {
+      method: 'POST',
+      body: {},
+    })
+  },
+
+  listPairingTokens(): Promise<PairingTokenItem[]> {
+    return apiRequest<PairingTokenItem[]>('/api/pairing-tokens')
+  },
+
+  createPairingToken(payload: CreatePairingTokenPayload): Promise<CreatedPairingToken> {
+    return apiRequest<CreatedPairingToken>('/api/pairing-tokens', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  revokePairingToken(id: string): Promise<PairingTokenItem> {
+    return apiRequest<PairingTokenItem>(`/api/pairing-tokens/${id}/revoke`, {
+      method: 'POST',
+      body: {},
     })
   },
 }
