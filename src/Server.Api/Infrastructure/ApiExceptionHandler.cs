@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Server.Api.Modules.Pricing;
 using Server.Data;
 
 namespace Server.Api.Infrastructure;
@@ -77,6 +78,12 @@ public sealed partial class ApiExceptionHandler : IExceptionHandler
             Instance = httpContext.Request.Path,
         };
 
+        if (exception is PricingTariffUnavailableException tariffEx)
+        {
+            problem.Extensions["code"] = "pricing_rule_missing_for_pc_class";
+            problem.Extensions["pcClass"] = tariffEx.PcClass.ToString();
+        }
+
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
@@ -112,6 +119,11 @@ public sealed partial class ApiExceptionHandler : IExceptionHandler
                 StatusCodes.Status409Conflict,
                 "Concurrency conflict.",
                 "The resource was modified by another request. Please reload and retry."),
+
+            PricingTariffUnavailableException tariffEx => (
+                StatusCodes.Status422UnprocessableEntity,
+                "Pricing tariff unavailable.",
+                tariffEx.Message),
 
             InvalidOperationException invalidOp when IsMissingPricingRateError(invalidOp) => (
                 StatusCodes.Status422UnprocessableEntity,

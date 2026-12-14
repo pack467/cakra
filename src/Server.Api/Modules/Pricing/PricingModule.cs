@@ -14,6 +14,7 @@ public static class PricingModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IPricingEngine, PricingEngine>();
         services.AddScoped<IPricingProfileLookup, PricingProfileLookup>();
+        services.AddScoped<IPricingContextLoader, PricingContextLoader>();
         return services;
     }
 
