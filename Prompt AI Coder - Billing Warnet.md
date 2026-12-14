@@ -448,6 +448,9 @@ Tugas:
    - ExtendSession (tambah waktu/nominal) -> SessionExtended.
    - EndSession(reason: Logout, Expired, OperatorClosed, PowerLoss) -> ended_at, hitung biaya via IPricingEngine.Estimate, simpan `charged`,
      kirim SessionEnd + Lock. Postpaid -> buat tagihan untuk kasir.
+     Catatan wajib: tangani kasus kelas PC yang belum punya tarif di profil (mis. `Console`, di mana `IPricingEngine.Estimate` melempar
+     `InvalidOperationException`) supaya sesi tidak gagal dimulai diam-diam dan sesi yang terlanjur aktif tetap bisa ditutup dengan aman
+     (tolak saat `StartSession`/`MoveSession` jika tarif kelas PC belum diatur; jika terjadi saat `EndSession`, catat audit/anomali dan tutup sesi secara terkendali).
    - MoveSession(fromDevice, toDevice) (pindah PC) -> tutup segmen lama, lanjutkan di PC baru dengan tarif kelas PC baru.
    - Pause/Resume (opsional per kebijakan).
 2. SessionTicker (BackgroundService tiap 5 detik): hitung sisa waktu tiap sesi prepaid/member via RemainingFor; kirim peringatan di 10 & 1 menit;
@@ -697,6 +700,7 @@ Tugas:
 3. Klien: terima UpdateAvailable -> Service memanggil Updater: unduh (resume), verifikasi tanda tangan & hash, tunggu PC idle, hentikan Shell,
    ganti file (folder versi berdampingan: \versions\1.2.3\ lalu switch pointer), jalankan ulang, laporkan versi baru.
    Gagal start / tidak check-in dalam 5 menit -> rollback otomatis ke versi sebelumnya.
+   Catatan protokol (protokol v2): tambahkan kolom hash SHA-256 dan tanda tangan paket pada pesan `UpdateAvailable` di `Shared` (dan naikkan `ProtocolVersion` ke 2) sebelum menerapkan unduhan update.
 4. Health gate: bila > X% PC di gelombang pertama gagal, rollout dihentikan otomatis dan owner diberi alert.
 5. Update server: installer MSI baru menjalankan migrasi DB dengan backup sebelumnya; rollback = restore backup + versi lama.
 6. Test: tanda tangan palsu ditolak, hash berbeda ditolak, rollback saat versi baru crash (simulasi), persentase rollout konsisten.

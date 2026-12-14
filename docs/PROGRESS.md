@@ -35,3 +35,20 @@ Build .NET lulus tanpa warning dan seluruh 151 tes .NET lulus. Suite tarif memua
 - Utang teknis / TODO: integrasi registrasi `AddBillingData`, migrasi otomatis saat startup, dan backup sebelum migrasi dilakukan di Tahap 05 (`Server.Api`).
 
 Build .NET Debug dan Release lulus tanpa warning. Seluruh 167 tes .NET lulus (termasuk 13 tes `Server.Data.Tests` pada SQLite file nyata dan PostgreSQL 17 via Testcontainers, serta 5 tes `Server.Core.Tests`), 0 gagal dan 0 dilewati. Pemeriksaan `has-pending-model-changes` untuk kedua provider bersih. Lint, build, dan kedua tes Web juga lulus.
+
+## [Perbaikan Review Tahap 01–04] — SELESAI (14 Desember 2026)
+
+- Dibuat:
+  - `MoneyJsonConverter` di `Shared` (dipasang lewat `[JsonConverter]` pada `Money`) agar serialisasi/deserialisasi JSON selalu memakai bilangan bulat rupiah dan menolak objek, string, desimal, `null`, boolean, array, atau overflow dengan `JsonException`.
+  - Pemisahan tes kontainer PostgreSQL (`[Trait("Category", "Postgres")]`) ke job CI `ubuntu-latest` tersendiri, filter `Category!=Postgres` pada job `windows-latest`, serta pengaman `docker info --format "{{.OSType}}"` bernilai `linux` pada `DockerFactAttribute`.
+  - Perbaikan `PricingEngine` agar `MinimumCharge` hanya berlaku pada durasi pemakaian di luar cakupan paket (`outsideTicks > 0`), sehingga sesi yang seluruhnya tertutup paket prabayar berbiaya Rp 0.
+  - Deteksi awal tarif efektif Rp 0 (termasuk diskon 100%) pada `RemainingFor`, batas jangkauan pencarian 30 hari (`PricingEngine.MaxSearchHorizon`), serta cache immutable jadwal mingguan (`RateSchedule`) yang otomatis berganti saat aturan atau kelas PC berubah.
+  - Resolusi malas zona waktu WIB (`Asia/Jakarta` -> `SE Asia Standard Time` -> fallback zona tetap `UTC+07:00`) di `PricingContext.ResolveDefaultTimeZone`.
+  - Validasi `DelaySeconds` untuk perintah `Shutdown` dan `Restart` di sisi klien (`Client.Service.Commands.PowerCommandValidator`) dan server (`Server.Core.Devices.PowerCommandPolicy` / `DeviceCommand.FromServerCommand`) dengan rentang `0..3600` detik (maksimum 1 jam).
+- Keputusan/asumsi: batas atas `DelaySeconds` ditetapkan `3600` detik (1 jam) untuk mencegah timer mati/restart tertunda berhari-hari akibat salah input sekaligus cukup untuk jeda peringatan operator; kontrak `ServerCommands` di `Shared` tidak diubah.
+- Catatan wajib tahap mendatang (Utang teknis / TODO):
+  - **Tahap 11 (Sesi & billing):** wajib menangani kelas PC yang belum memiliki aturan tarif pada profil (mis. `Console`, sementara seeder hanya mengisi `Regular` dan `VIP`) agar `StartSession`/`MoveSession` menolak lebih awal dengan pesan jelas dan `EndSession` tetap dapat menutup sesi secara aman tanpa macet akibat `InvalidOperationException`.
+  - **Tahap 23 (Auto-update):** kontrak `UpdateAvailable` di `Shared` belum memuat hash SHA-256 maupun tanda tangan paket; tambahkan pada protokol v2 (`ProtocolVersion = 2`) di Tahap 23.
+  - Berikutnya adalah Tahap 05 (`Server.Api`).
+
+Build .NET Debug dan Release lulus tanpa warning. Seluruh 219 tes .NET lulus (0 gagal, 0 dilewati). Coverlet mencatat cakupan baris `Server.Pricing` sebesar 97,06% (naik dari 96,97%). Lint, build, dan kedua tes Web juga lulus.
