@@ -6,6 +6,7 @@ using Client.Service.State;
 using Client.Service.Time;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
+using Shared;
 using Shared.Protocol;
 
 namespace Client.Service.Connection;
@@ -213,9 +214,24 @@ public sealed partial class ServerConnection : ICommandAckSender, IServerEventSe
     public async Task<bool> SendLoginRequestAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        var enteredAuthenticating = stateMachine.CurrentState == ClientSessionState.Locked
+            && stateMachine.TryTransition(ClientSessionState.Authenticating, "client_login_request");
+
         var transport = activeTransport;
         if (transport is null || !transport.IsConnected)
         {
+            if (enteredAuthenticating)
+            {
+                stateMachine.LockSession("login_offline");
+            }
+
+            await shellNotifier
+                .NotifyMessageAsync(
+                    "Server tidak terhubung. Login member memerlukan koneksi server.",
+                    serverClock.ServerNowUtc,
+                    cancellationToken)
+                .ConfigureAwait(false);
             return false;
         }
 
@@ -227,11 +243,30 @@ public sealed partial class ServerConnection : ICommandAckSender, IServerEventSe
         catch (HubException ex)
         {
             LogHubRejectedMessage(logger, nameof(IClientHub.LoginRequest), ex.Message);
+            if (enteredAuthenticating)
+            {
+                stateMachine.LockSession("login_rejected");
+            }
+
+            await shellNotifier
+                .NotifyMessageAsync(ExtractHubErrorMessage(ex.Message), serverClock.ServerNowUtc, cancellationToken)
+                .ConfigureAwait(false);
             return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogSendTransientFailure(logger, nameof(IClientHub.LoginRequest), ex);
+            if (enteredAuthenticating)
+            {
+                stateMachine.LockSession("login_failed");
+            }
+
+            await shellNotifier
+                .NotifyMessageAsync(
+                    "Gagal menghubungi server untuk login. Coba lagi sebentar.",
+                    serverClock.ServerNowUtc,
+                    cancellationToken)
+                .ConfigureAwait(false);
             return false;
         }
     }
@@ -250,6 +285,9 @@ public sealed partial class ServerConnection : ICommandAckSender, IServerEventSe
             catch (HubException ex)
             {
                 LogHubRejectedMessage(logger, nameof(IClientHub.LogoutRequest), ex.Message);
+                await shellNotifier
+                    .NotifyMessageAsync(ExtractHubErrorMessage(ex.Message), serverClock.ServerNowUtc, cancellationToken)
+                    .ConfigureAwait(false);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -263,6 +301,23 @@ public sealed partial class ServerConnection : ICommandAckSender, IServerEventSe
                 QueuedEvent.Create(QueuedEventKind.LogoutRequest, request, serverClock.MonotonicUptimeMs),
                 CancellationToken.None)
             .ConfigureAwait(false);
+    }
+
+    private static string ExtractHubErrorMessage(string rawMessage)
+    {
+        if (string.IsNullOrWhiteSpace(rawMessage))
+        {
+            return "Permintaan ditolak oleh server.";
+        }
+
+        const string marker = "HubException:";
+        var idx = rawMessage.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0 && idx + marker.Length < rawMessage.Length)
+        {
+            return rawMessage[(idx + marker.Length)..].Trim();
+        }
+
+        return rawMessage.Trim();
     }
 
     public async Task SendChatMessageAsync(ChatMessage message, CancellationToken cancellationToken = default)

@@ -20,6 +20,7 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
     private readonly ConnectionRegistry registry;
     private readonly IDashboardNotifier dashboardNotifier;
     private readonly ISessionHeartbeatService sessionHeartbeatService;
+    private readonly IClientSessionGateway clientSessionGateway;
     private readonly ICommandDispatcher commandDispatcher;
     private readonly IAuditLogger auditLogger;
     private readonly IServiceScopeFactory scopeFactory;
@@ -31,6 +32,7 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
         ConnectionRegistry registry,
         IDashboardNotifier dashboardNotifier,
         ISessionHeartbeatService sessionHeartbeatService,
+        IClientSessionGateway clientSessionGateway,
         ICommandDispatcher commandDispatcher,
         IAuditLogger auditLogger,
         IServiceScopeFactory scopeFactory,
@@ -41,6 +43,7 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(dashboardNotifier);
         ArgumentNullException.ThrowIfNull(sessionHeartbeatService);
+        ArgumentNullException.ThrowIfNull(clientSessionGateway);
         ArgumentNullException.ThrowIfNull(commandDispatcher);
         ArgumentNullException.ThrowIfNull(auditLogger);
         ArgumentNullException.ThrowIfNull(scopeFactory);
@@ -51,6 +54,7 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
         this.registry = registry;
         this.dashboardNotifier = dashboardNotifier;
         this.sessionHeartbeatService = sessionHeartbeatService;
+        this.clientSessionGateway = clientSessionGateway;
         this.commandDispatcher = commandDispatcher;
         this.auditLogger = auditLogger;
         this.scopeFactory = scopeFactory;
@@ -146,6 +150,10 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
 
         device.LastSeenAt = nowUtc;
         await db.SaveChangesAsync(Context.ConnectionAborted).ConfigureAwait(false);
+
+        await clientSessionGateway
+            .HandleDeviceHelloAsync(deviceId, nowUtc, Context.ConnectionAborted)
+            .ConfigureAwait(false);
 
         // Flush pending offline commands asynchronously so Hello returns immediately without blocking client callbacks.
         _ = Task.Run(async () =>
@@ -244,15 +252,15 @@ public sealed partial class ClientHub : Hub<IClientCallbacks>, IClientHub
     public Task LoginRequest(LoginRequest message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        _ = GetAuthenticatedDeviceId();
-        throw new HubException("Client member login is not enabled until Stage 11.");
+        var deviceId = GetAuthenticatedDeviceId();
+        return clientSessionGateway.HandleLoginRequestAsync(deviceId, message, Context.ConnectionAborted);
     }
 
     public Task LogoutRequest(LogoutRequest message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        _ = GetAuthenticatedDeviceId();
-        throw new HubException("Client member logout is not enabled until Stage 11.");
+        var deviceId = GetAuthenticatedDeviceId();
+        return clientSessionGateway.HandleLogoutRequestAsync(deviceId, Context.ConnectionAborted);
     }
 
     public Task ChatMessage(ChatMessage message)

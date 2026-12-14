@@ -189,16 +189,11 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
         reply.Session.Should().NotBeNull();
         reply.Session!.SessionId.Should().Be(activeSessionId);
 
-        // Deferred LoginRequest/LogoutRequest fail cleanly with HubException; Telemetry/Chat/Print do not throw.
+        // Unknown member LoginRequest fails cleanly with HubException; Telemetry/Chat/Print do not throw.
         var loginAct = () => clientHub.InvokeAsync(
             nameof(IClientHub.LoginRequest),
             new ClientLoginRequest("user1", "1234"));
         await loginAct.Should().ThrowAsync<HubException>();
-
-        var logoutAct = () => clientHub.InvokeAsync(
-            nameof(IClientHub.LogoutRequest),
-            new LogoutRequest());
-        await logoutAct.Should().ThrowAsync<HubException>();
 
         await clientHub.InvokeAsync(
             nameof(IClientHub.Telemetry),
@@ -206,7 +201,7 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
         await clientHub.InvokeAsync(nameof(IClientHub.ChatMessage), new ChatMessage("Halo operator"));
         await clientHub.InvokeAsync(nameof(IClientHub.PrintEvent), new PrintEvent(3, "HP LaserJet", "invoice.pdf"));
 
-        // Verify persisted device & session timestamps.
+        // Verify persisted device & session timestamps before client logout.
         await using (var verifyScope = factory.Services.CreateAsyncScope())
         {
             var db = verifyScope.ServiceProvider.GetRequiredService<BillingDbContext>();
@@ -219,6 +214,13 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
             var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == activeSessionId);
             session.LastSeenAt.Should().Be(expectedNow);
         }
+
+        // Stage 11: LogoutRequest closes active session cleanly; invoking again without an active session throws HubException.
+        await clientHub.InvokeAsync(nameof(IClientHub.LogoutRequest), new LogoutRequest());
+        var secondLogoutAct = () => clientHub.InvokeAsync(
+            nameof(IClientHub.LogoutRequest),
+            new LogoutRequest());
+        await secondLogoutAct.Should().ThrowAsync<HubException>();
     }
 
     [Fact]

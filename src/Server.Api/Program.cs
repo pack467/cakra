@@ -11,6 +11,7 @@ using Server.Api.Endpoints;
 using Server.Api.Infrastructure;
 using Server.Api.Modules;
 using Server.Api.Modules.Auth;
+using Server.Api.Modules.Sessions;
 using Server.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -98,6 +99,9 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var initializer = scope.ServiceProvider.GetRequiredService<DatabaseStartupInitializer>();
     await initializer.InitializeAsync().ConfigureAwait(false);
+
+    var recoveryService = scope.ServiceProvider.GetRequiredService<ISessionRecoveryService>();
+    await recoveryService.MarkActiveSessionsRecoveringOnStartupAsync().ConfigureAwait(false);
 }
 
 app.UseExceptionHandler();
