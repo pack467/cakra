@@ -91,7 +91,7 @@ public sealed class PostgresModelTests
         db.Database.GetMigrations().Should().NotBeEmpty();
 
         var entityTypes = db.Model.GetEntityTypes().ToList();
-        entityTypes.Should().HaveCount(21);
+        entityTypes.Should().HaveCount(22);
 
         foreach (var entityType in entityTypes)
         {

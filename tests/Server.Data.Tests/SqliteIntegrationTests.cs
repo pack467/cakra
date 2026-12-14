@@ -80,6 +80,7 @@ public sealed class SqliteIntegrationTests : IAsyncLifetime
             "pairing_tokens",
             "commands",
             "sessions",
+            "session_segments",
             "pricing_profiles",
             "pricing_rules",
             "coupons",
@@ -680,6 +681,121 @@ public sealed class SqliteIntegrationTests : IAsyncLifetime
         var savedCmd = await cmdDb.Commands.AsNoTracking().SingleAsync(c => c.Id == cmd.Id);
         savedCmd.Attempts.Should().Be(3);
         savedCmd.Error.Should().Be("Timeout waiting for ack");
+    }
+
+    [Fact]
+    public async Task SessionPartialUniqueIndexesPreventDuplicateActiveSessionsAndPersistSegments()
+    {
+        using var provider = BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        await db.Database.MigrateAsync();
+        await BillingDataSeeder.SeedAsync(db);
+
+        var now = new DateTimeOffset(2026, 12, 15, 1, 0, 0, TimeSpan.Zero);
+        var deviceA = new Device
+        {
+            Name = "PC-A",
+            GroupId = BillingDataSeeder.DefaultDeviceGroupId,
+            Mac = "AA:BB:CC:DD:EE:A1",
+            CreatedAt = now,
+        };
+        var deviceB = new Device
+        {
+            Name = "PC-B",
+            GroupId = BillingDataSeeder.DefaultDeviceGroupId,
+            Mac = "AA:BB:CC:DD:EE:B2",
+            CreatedAt = now,
+        };
+        db.Devices.AddRange(deviceA, deviceB);
+        await db.SaveChangesAsync();
+
+        var (member, _) = await CreateMemberAndWalletAsync(db, "member01");
+
+        var session1 = new Session
+        {
+            DeviceId = deviceA.Id,
+            MemberId = member.Id,
+            Type = SessionType.Member,
+            PrepaidCredit = Money.Zero,
+            StartedAt = now,
+            LastSeenAt = now,
+            Status = SessionStatus.Active,
+        };
+        session1.Segments.Add(new SessionSegment
+        {
+            SessionId = session1.Id,
+            Sequence = 1,
+            DeviceId = deviceA.Id,
+            PcClass = Server.Pricing.PcClass.Regular,
+            PricingProfileId = BillingDataSeeder.DefaultPricingProfileId,
+            StartedAt = now,
+            IsBillable = true,
+            Kind = SessionSegmentKind.Active,
+            Charged = Money.FromRupiah(2_500),
+        });
+        db.Sessions.Add(session1);
+        await db.SaveChangesAsync();
+
+        // Second active session on the same device must violate ix_sessions_active_device.
+        await using (var dupDeviceScope = provider.CreateAsyncScope())
+        {
+            var dupDb = dupDeviceScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+            dupDb.Sessions.Add(new Session
+            {
+                DeviceId = deviceA.Id,
+                Type = SessionType.PrepaidGuest,
+                PrepaidCredit = Money.FromRupiah(5_000),
+                StartedAt = now.AddSeconds(1),
+                LastSeenAt = now.AddSeconds(1),
+                Status = SessionStatus.Active,
+            });
+            await FluentActions.Awaiting(() => dupDb.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+        }
+
+        // Second active session for the same member on another device must violate ix_sessions_active_member.
+        await using (var dupMemberScope = provider.CreateAsyncScope())
+        {
+            var dupDb = dupMemberScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+            dupDb.Sessions.Add(new Session
+            {
+                DeviceId = deviceB.Id,
+                MemberId = member.Id,
+                Type = SessionType.Member,
+                StartedAt = now.AddSeconds(1),
+                LastSeenAt = now.AddSeconds(1),
+                Status = SessionStatus.Recovering,
+            });
+            await FluentActions.Awaiting(() => dupDb.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+        }
+
+        // Closing session1 allows starting a new active session on deviceA and for the same member.
+        session1.Status = SessionStatus.Closed;
+        session1.EndedAt = now.AddMinutes(30);
+        session1.EndReason = SessionEndReason.Logout;
+        session1.Charged = Money.FromRupiah(2_500);
+        await db.SaveChangesAsync();
+
+        var session2 = new Session
+        {
+            DeviceId = deviceA.Id,
+            MemberId = member.Id,
+            Type = SessionType.Member,
+            StartedAt = now.AddMinutes(31),
+            LastSeenAt = now.AddMinutes(31),
+            Status = SessionStatus.Active,
+        };
+        db.Sessions.Add(session2);
+        await db.SaveChangesAsync();
+
+        await using var verifyScope = provider.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var persisted = await verifyDb.Sessions
+            .Include(s => s.Segments)
+            .AsNoTracking()
+            .SingleAsync(s => s.Id == session1.Id);
+        persisted.EndReason.Should().Be(SessionEndReason.Logout);
+        persisted.Segments.Should().ContainSingle(seg => seg.Sequence == 1 && seg.Charged == Money.FromRupiah(2_500));
     }
 
     private ServiceProvider BuildServiceProvider()

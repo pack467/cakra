@@ -784,9 +784,17 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("device_id");
 
+                    b.Property<int?>("EndReason")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("end_reason");
+
                     b.Property<string>("EndedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("ended_at");
+
+                    b.Property<Guid?>("EndedByOperatorId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("ended_by_operator_id");
 
                     b.Property<string>("LastSeenAt")
                         .IsRequired()
@@ -797,18 +805,56 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("member_id");
 
+                    b.Property<bool>("OneMinuteWarningSent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false)
+                        .HasColumnName("one_minute_warning_sent");
+
                     b.Property<long?>("PlanId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("plan_id");
+
+                    b.Property<int>("PostpaidStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0)
+                        .HasColumnName("postpaid_status");
+
+                    b.Property<long>("PrepaidCredit")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("prepaid_credit");
+
+                    b.Property<bool>("PricingAnomalyFlagged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false)
+                        .HasColumnName("pricing_anomaly_flagged");
 
                     b.Property<string>("StartedAt")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("started_at");
 
+                    b.Property<Guid?>("StartedByOperatorId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("started_by_operator_id");
+
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER")
                         .HasColumnName("status");
+
+                    b.Property<bool>("TenMinuteWarningSent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false)
+                        .HasColumnName("ten_minute_warning_sent");
+
+                    b.Property<int>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0)
+                        .HasColumnName("type");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -817,14 +863,91 @@ namespace Server.Data.Migrations.Sqlite
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MemberId");
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sessions_active_device")
+                        .HasFilter("status IN (0, 1, 2)");
+
+                    b.HasIndex("EndedByOperatorId");
+
+                    b.HasIndex("MemberId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sessions_active_member")
+                        .HasFilter("member_id IS NOT NULL AND status IN (0, 1, 2)");
 
                     b.HasIndex("PlanId");
+
+                    b.HasIndex("StartedByOperatorId");
 
                     b.HasIndex("DeviceId", "Status")
                         .HasDatabaseName("ix_sessions_device_id_status");
 
                     b.ToTable("sessions", (string)null);
+                });
+
+            modelBuilder.Entity("Server.Core.Sessions.SessionSegment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Charged")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("charged");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("EndedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("ended_at");
+
+                    b.Property<bool>("IsBillable")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("is_billable");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("PcClass")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("pc_class");
+
+                    b.Property<Guid?>("PricingProfileId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("pricing_profile_id");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("StartedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("PricingProfileId");
+
+                    b.HasIndex("SessionId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_session_segments_session_id_sequence");
+
+                    b.ToTable("session_segments", (string)null);
                 });
 
             modelBuilder.Entity("Server.Core.Settings.Setting", b =>
@@ -1036,6 +1159,11 @@ namespace Server.Data.Migrations.Sqlite
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Server.Core.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByOperatorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Server.Core.Members.Member", null)
                         .WithMany()
                         .HasForeignKey("MemberId")
@@ -1045,6 +1173,33 @@ namespace Server.Data.Migrations.Sqlite
                         .WithMany()
                         .HasForeignKey("PlanId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Server.Core.Auth.User", null)
+                        .WithMany()
+                        .HasForeignKey("StartedByOperatorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Server.Core.Sessions.SessionSegment", b =>
+                {
+                    b.HasOne("Server.Core.Devices.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Server.Core.Pricing.PricingProfile", null)
+                        .WithMany()
+                        .HasForeignKey("PricingProfileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Server.Core.Sessions.Session", "Session")
+                        .WithMany("Segments")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Session");
                 });
 
             modelBuilder.Entity("Server.Core.Shifts.Shift", b =>
@@ -1079,6 +1234,11 @@ namespace Server.Data.Migrations.Sqlite
             modelBuilder.Entity("Server.Core.Pricing.PricingProfile", b =>
                 {
                     b.Navigation("Rules");
+                });
+
+            modelBuilder.Entity("Server.Core.Sessions.Session", b =>
+                {
+                    b.Navigation("Segments");
                 });
 #pragma warning restore 612, 618
         }

@@ -40,6 +40,8 @@ public abstract class BillingDbContext : DbContext
     // Sessions
     public DbSet<Session> Sessions => Set<Session>();
 
+    public DbSet<SessionSegment> SessionSegments => Set<SessionSegment>();
+
     // Pricing
     public DbSet<PricingProfile> PricingProfiles => Set<PricingProfile>();
 
