@@ -11,6 +11,7 @@ artifacts/
 *.db
 *.db-shm
 *.db-wal
+keys/
 .DS_Store
 Thumbs.db
 

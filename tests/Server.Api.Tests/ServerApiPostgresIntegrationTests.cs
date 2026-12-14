@@ -93,6 +93,7 @@ public sealed class ServerApiPostgresIntegrationTests
             builder.UseSetting("Server:ConfigureKestrelEndpoints", "false");
             builder.UseSetting("Server:EnableHttpsRedirection", "false");
             builder.UseSetting("Server:EnableFileLogging", "false");
+            builder.UseSetting("Server:UseEphemeralDataProtectionKeys", "true");
             builder.UseSetting("Server:AutoMigrate", "true");
             builder.UseSetting("Server:SeedDefaultData", "true");
             builder.ConfigureServices(services =>
@@ -102,17 +103,22 @@ public sealed class ServerApiPostgresIntegrationTests
             });
         });
 
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+        });
 
         var healthRes = await client.GetAsync("/health");
         healthRes.StatusCode.Should().Be(HttpStatusCode.OK);
         using var healthDoc = JsonDocument.Parse(await healthRes.Content.ReadAsStringAsync());
         healthDoc.RootElement.GetProperty("status").GetString().Should().Be("Healthy");
+        healthDoc.RootElement.GetProperty("checks").GetProperty("database").GetProperty("provider").GetString()
+            .Should().Be("PostgreSQL");
 
-        var infoRes = await client.GetAsync("/api/system/info");
-        infoRes.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var infoDoc = JsonDocument.Parse(await infoRes.Content.ReadAsStringAsync());
-        infoDoc.RootElement.GetProperty("databaseProvider").GetString().Should().Be("PostgreSQL");
-        infoDoc.RootElement.GetProperty("cafeName").GetString().Should().Be("Cakra PG Net");
+        var publicInfoRes = await client.GetAsync("/api/system/public-info");
+        publicInfoRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var publicInfoDoc = JsonDocument.Parse(await publicInfoRes.Content.ReadAsStringAsync());
+        publicInfoDoc.RootElement.GetProperty("cafeName").GetString().Should().Be("Cakra PG Net");
+        publicInfoDoc.RootElement.GetProperty("setupRequired").GetBoolean().Should().BeTrue();
     }
 }

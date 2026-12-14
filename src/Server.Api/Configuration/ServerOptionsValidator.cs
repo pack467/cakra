@@ -27,6 +27,12 @@ public sealed class ServerOptionsValidator : AbstractValidator<ServerOptions>, I
 
         RuleFor(x => x.OfflineGraceMinutes)
             .InclusiveBetween(0, 1440);
+
+        RuleFor(x => x.LoginRateLimitPermitLimit)
+            .InclusiveBetween(1, 1000);
+
+        RuleFor(x => x.LoginRateLimitWindowSeconds)
+            .InclusiveBetween(1, 3600);
     }
 
     ValidateOptionsResult IValidateOptions<ServerOptions>.Validate(string? name, ServerOptions options)

@@ -14,6 +14,8 @@ public sealed class ServerOptions
     public const int DefaultHttpPort = 5080;
     public const int DefaultRecoveryWindowMinutes = 3;
     public const int DefaultOfflineGraceMinutes = 10;
+    public const int DefaultLoginRateLimitPermitLimit = 20;
+    public const int DefaultLoginRateLimitWindowSeconds = 60;
 
     public string CafeName { get; set; } = "Cakra Net";
 
@@ -32,6 +34,14 @@ public sealed class ServerOptions
     public int OfflineGraceMinutes { get; set; } = DefaultOfflineGraceMinutes;
 
     public string? LogDirectory { get; set; }
+
+    public string? KeysDirectory { get; set; }
+
+    public bool UseEphemeralDataProtectionKeys { get; set; }
+
+    public int LoginRateLimitPermitLimit { get; set; } = DefaultLoginRateLimitPermitLimit;
+
+    public int LoginRateLimitWindowSeconds { get; set; } = DefaultLoginRateLimitWindowSeconds;
 
     public bool EnableFileLogging { get; set; } = true;
 
@@ -53,5 +63,21 @@ public sealed class ServerOptions
         }
 
         return Path.Combine(AppContext.BaseDirectory, "logs");
+    }
+
+    public string ResolveKeysDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(KeysDirectory))
+        {
+            return KeysDirectory;
+        }
+
+        var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (!string.IsNullOrWhiteSpace(programData))
+        {
+            return Path.Combine(programData, "Billing", "keys");
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, "keys");
     }
 }

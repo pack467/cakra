@@ -4,14 +4,21 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Server.Api.Configuration;
 using Server.Api.Infrastructure;
+using Server.Api.Modules.Auth;
 using Server.Data;
 
 namespace Server.Api.Endpoints;
+
+public sealed record PublicSystemInfoResponse(
+    string CafeName,
+    string Version,
+    bool SetupRequired);
 
 public sealed record SystemInfoResponse(
     string ProductName,
@@ -35,7 +42,25 @@ public static class SystemEndpoints
         endpoints.MapHealthChecks("/health", new HealthCheckOptions
         {
             ResponseWriter = WriteHealthResponseAsync,
-        });
+        }).AllowAnonymous();
+
+        endpoints.MapGet("/api/system/public-info", async (
+            BillingDbContext db,
+            IOptions<ServerOptions> options,
+            CancellationToken cancellationToken) =>
+        {
+            var hasUsers = await db.Users.AsNoTracking().AnyAsync(cancellationToken).ConfigureAwait(false);
+            var response = new PublicSystemInfoResponse(
+                CafeName: options.Value.CafeName,
+                Version: AssemblyVersion,
+                SetupRequired: !hasUsers);
+
+            return Results.Ok(response);
+        })
+        .AllowAnonymous()
+        .WithName("GetPublicSystemInfo")
+        .WithTags("System")
+        .Produces<PublicSystemInfoResponse>(StatusCodes.Status200OK);
 
         endpoints.MapGet("/api/system/info", (
             BillingDbContext db,
@@ -57,6 +82,7 @@ public static class SystemEndpoints
 
             return Results.Ok(response);
         })
+        .RequireAuthorization(AuthConstants.CanManagePolicy)
         .WithName("GetSystemInfo")
         .WithTags("System")
         .Produces<SystemInfoResponse>(StatusCodes.Status200OK);

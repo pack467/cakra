@@ -9,7 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
+using Server.Core.Auth;
 using Server.Data;
+using Shared;
 
 namespace Server.Api.Tests;
 
@@ -18,6 +20,7 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
     private readonly string tempDir;
     private readonly string dbPath;
     private readonly string logDir;
+    private readonly string keysDir;
     private readonly string webRootDir;
     private readonly string connectionString;
 
@@ -26,6 +29,7 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
         tempDir = Path.Combine(Path.GetTempPath(), "cakra-api-tests", Guid.NewGuid().ToString("N"));
         dbPath = Path.Combine(tempDir, "billing.db");
         logDir = Path.Combine(tempDir, "logs");
+        keysDir = Path.Combine(tempDir, "keys");
         webRootDir = Path.Combine(tempDir, "wwwroot");
         Directory.CreateDirectory(tempDir);
         Directory.CreateDirectory(webRootDir);
@@ -55,7 +59,7 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HealthAndSystemInfoReturn200WithDeterministicTimeProviderAndSqliteProvider()
+    public async Task HealthAndPublicSystemInfoReturn200WithDeterministicTimeProviderAndSqliteProvider()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 14, 0, 0, TimeSpan.Zero));
         await using var factory = CreateFactory(Environments.Development, clock);
@@ -73,18 +77,16 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
         healthDoc.RootElement.GetProperty("checks").GetProperty("database").GetProperty("status").GetString()
             .Should().Be("Healthy");
 
+        var publicInfoRes = await client.GetAsync("/api/system/public-info");
+        publicInfoRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var publicInfoDoc = JsonDocument.Parse(await publicInfoRes.Content.ReadAsStringAsync());
+        publicInfoDoc.RootElement.GetProperty("cafeName").GetString().Should().Be("Cakra Test Net");
+        publicInfoDoc.RootElement.GetProperty("version").GetString().Should().NotBeNullOrWhiteSpace();
+        publicInfoDoc.RootElement.GetProperty("setupRequired").GetBoolean().Should().BeTrue();
+
+        // Protected /api/system/info returns 409 setupRequired before initial owner setup.
         var infoRes = await client.GetAsync("/api/system/info");
-        infoRes.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var infoDoc = JsonDocument.Parse(await infoRes.Content.ReadAsStringAsync());
-        infoDoc.RootElement.GetProperty("cafeName").GetString().Should().Be("Cakra Test Net");
-        infoDoc.RootElement.GetProperty("version").GetString().Should().NotBeNullOrWhiteSpace();
-        infoDoc.RootElement.GetProperty("databaseProvider").GetString().Should().Be("Sqlite");
-        infoDoc.RootElement.GetProperty("serverTimeUtc").GetDateTimeOffset()
-            .Should().Be(new DateTimeOffset(2026, 12, 14, 14, 0, 42, TimeSpan.Zero));
-        infoDoc.RootElement.GetProperty("uptimeSeconds").GetInt64().Should().Be(42);
-        infoDoc.RootElement.GetProperty("offlinePolicy").GetString().Should().Be("GraceThenLock");
-        infoDoc.RootElement.GetProperty("recoveryWindowMinutes").GetInt32().Should().Be(3);
-        infoDoc.RootElement.GetProperty("offlineGraceMinutes").GetInt32().Should().Be(10);
+        infoRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -120,6 +122,21 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 14, 0, 0, TimeSpan.Zero));
         await using var factory = CreateFactory(Environments.Production, clock);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+            db.Users.Add(new User
+            {
+                Username = "owner",
+                PasswordHash = "hash",
+                Role = UserRole.Owner,
+                TwoFactorEnabled = true,
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await db.SaveChangesAsync();
+        }
+
         using var client = factory.CreateClient();
 
         var rootRes = await client.GetAsync("/");
@@ -171,6 +188,7 @@ public sealed class ServerApiIntegrationTests : IAsyncLifetime
             builder.UseSetting("Server:EnableHttpsRedirection", enableHttpsRedirection ? "true" : "false");
             builder.UseSetting("Server:EnableFileLogging", "false");
             builder.UseSetting("Server:LogDirectory", logDir);
+            builder.UseSetting("Server:KeysDirectory", keysDir);
             builder.UseSetting("Server:AutoMigrate", "true");
             builder.UseSetting("Server:SeedDefaultData", "true");
             builder.ConfigureServices(services =>

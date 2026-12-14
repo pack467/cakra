@@ -10,6 +10,7 @@ using Server.Api.Configuration;
 using Server.Api.Endpoints;
 using Server.Api.Infrastructure;
 using Server.Api.Modules;
+using Server.Api.Modules.Auth;
 using Server.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -67,6 +68,7 @@ builder.Services.AddScoped<DatabaseStartupInitializer>();
 
 builder.Services.AddBillingData(builder.Configuration);
 builder.Services.AddBillingModules();
+builder.Services.AddBillingDataProtection(serverOptions);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -107,6 +109,21 @@ if (serverOptions.EnableHttpsRedirection)
 
 app.UseSerilogRequestLogging();
 
+var webRoot = ResolveWebRootPath(app.Environment);
+if (webRoot is not null)
+{
+    var fileProvider = new PhysicalFileProvider(webRoot);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+}
+
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseMiddleware<SetupRequiredMiddleware>();
+app.UseAuthorization();
+app.UseMiddleware<ApiAntiforgeryMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -120,13 +137,8 @@ if (app.Environment.IsDevelopment())
 app.MapSystemEndpoints();
 app.MapBillingModules();
 
-var webRoot = ResolveWebRootPath(app.Environment);
 if (webRoot is not null)
 {
-    var fileProvider = new PhysicalFileProvider(webRoot);
-    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
-
     app.MapFallback("{*path:nonfile}", async context =>
     {
         if (IsReservedNonSpaPath(context.Request.Path))
