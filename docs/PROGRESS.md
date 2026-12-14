@@ -260,3 +260,29 @@ Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Seluruh 3
   - **Tahap 19–23:** Launcher penuh, anti-tamper lanjut (`WH_KEYBOARD_LL`/GPO), dan auto-update protokol v2.
 
 Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Pemeriksaan `has-pending-model-changes` untuk `SqliteBillingDbContext` dan `PostgresBillingDbContext` bersih. Total 396 tes .NET (390/390 non-PostgreSQL lulus lokal; 6/6 PostgreSQL Testcontainers terverifikasi di job CI `ubuntu-latest`), termasuk 106 non-Postgres + 5 Postgres di `Server.Api.Tests`, 22 non-Postgres + 1 Postgres di `Server.Data.Tests`, dan 53/53 di `Client.Service.Tests`. Coverlet mencatat modul `Sessions` **89,18% line** (`1.516/1.700`), `Auth` 87,46%, `Devices` 88,46%, `Pricing` 83,39%, `Members` 80,72%, `Server.Api` total 84,68%, `Server.Pricing` tetap **97,06% line**, dan `SessionStateMachine` `Client.Service` tetap **100,00% line & 100,00% branch**. Di `src/Web`, `npm run lint`, `npm test` (16/16), dan `npm run build` lulus. Uji jalan lokal 3 proses nyata (`Server.Api` + `Client.Service` + `Client.Shell --dev --windowed`) lulus seluruhnya: buat member + top-up Rp 10.000 -> sesi Member (`remainingSeconds=7200`, `Client.Shell` beralih ke `ActiveOverlay` `/client/overlay`) -> `EndSession` (`charged=84`, `Client.Shell` kembali `Locked`, saldo ledger `9916`) -> sesi Prepaid Rp 5.000 + `Extend` +Rp 2.500 (`prepaidCredit=7500`, `remainingSeconds=5399`) -> `EndSession`.
+
+## [12] Dashboard Operator — Grid PC Realtime (`src/Web`) — RENCANA (15 Desember 2026)
+
+- **Arsitektur state & realtime:**
+  - `TanStack Query` sebagai cache data server (`['devices']`, `['device-groups']`, `['sessions', 'active']`, `['members']`).
+  - Koneksi SignalR `@microsoft/signalr` ke `/hubs/dashboard` (cookie auth `CanOperate`, `withAutomaticReconnect([0, 2000, 5000, 10000, 30000])`) melalui `DashboardRealtimeProvider` yang langsung memperbarui cache `['devices']` saat `DeviceStatusChanged`, me-refetch `['sessions', 'active']` saat `SessionChanged`, mendorong alert ke store `Zustand` saat `AlertRaised`, serta resync penuh saat `onreconnected`.
+  - Store `Zustand` (`useOperatorStore`) untuk state UI lokal persisten (`viewMode`: `grid`/`table`, `touchMode`, `theme`: `light`/`dark`, `selectedGroupId`, `statusFilter`, `selectedDeviceId`, `commandPaletteOpen`, `shortcutsHelpOpen`, `realtimeStatus`, antrean notifikasi `alerts` & `unreadCount`).
+  - Optimistic UI dibatasi: status akhir kartu & sesi selalu mengikuti respons/event otoritatif dari server; interpolasi hitung mundur visual 1 detik berbasis `performance.now()`.
+- **Perubahan kecil kompatibel di `Server.Api` & `vite.config.ts`:**
+  - `ClientHub.ChatMessage`: meneruskan pesan *"Panggil Operator"* dari `Client.Shell` ke `IDashboardNotifier.NotifyAlertRaisedAsync` (`Kind = "OperatorCalled"`, `Severity = "Info"`) + tes integrasi di `Server.Api.Tests`.
+  - Proxy `/hubs` (`ws: true`) di `src/Web/vite.config.ts` untuk mode dev Vite.
+- **Komponen UI, pintasan keyboard, & code-splitting (`src/Web/`):**
+  - Komponen primitif shadcn berbasis `radix-ui` yang sudah ada: `ui/dialog.tsx`, `ui/sheet.tsx`.
+  - `DashboardLayout`: indikator koneksi realtime (`Live`/`Menyambung...`/`Terputus`), placeholder Shift & Kas (Tahap 17), pusat notifikasi lonceng (`AlertRaised`), toggle tema gelap/terang (`.dark` + token semantik status PC di `index.css`), dan tombol `?`.
+  - Halaman utama `/` (`OperatorDashboardPage` menggantikan placeholder `HomePage`): baris KPI/filter status (6 status aksesibel: warna + ikon + label teks), filter grup PC, toolbar pencarian + `Ctrl+K` Command Palette, toggle Kartu/Tabel, toggle Mode Layar Sentuh (`min-h-12`), `PcCard` / `PcTable`, `PcActionSheet` (Mulai Sesi `PrepaidGuest`/`PostpaidGuest`/`Member`, Tambah Waktu, Pindah PC, Pause/Resume, Akhiri Sesi, Kirim Pesan, Lock/Unlock/Restart/Shutdown dengan `commandId` UUID & Dialog Konfirmasi destruktif), serta pintasan keyboard (angka PC + `Enter`, `Ctrl+K`, `T`, `M`, `L`, `?`).
+  - Code-splitting via `React.lazy` + `<Suspense>` di `AppRoutes.tsx` untuk memisahkan chunk `/client/*` dan halaman manajemen dari bundle utama dashboard.
+- **Paket npm baru (resmi, stabil > 2 minggu sebelum 15 Des 2026):**
+  - `@microsoft/signalr@10.0.11` (Microsoft `dotnet/aspnetcore`, terbit 4 Agustus 2026 — selaras server ASP.NET Core 10 SignalR).
+  - `zustand@5.1.0` (`pmndrs/zustand`, terbit 6 November 2026 — state UI ringan sesuai ADR 0001).
+- **Urutan sub-tugas:**
+  1. Teruskan `ClientHub.ChatMessage` ke `AlertRaised("OperatorCalled")` + tes `Server.Api.Tests`, dan tambah proxy `/hubs` di `vite.config.ts`.
+  2. Pasang `@microsoft/signalr@10.0.11` & `zustand@5.1.0`, tambah tipe & fungsi API sesi/member/perintah di `api.ts`, store `Zustand`, hook tema gelap/terang, `dashboard-hub.ts`, dan i18n `id`/`en`.
+  3. Tambah primitif shadcn `Dialog`/`Sheet` + token warna status PC di `index.css` + pembaruan topbar `DashboardLayout` (realtime badge, shift placeholder, notifikasi lonceng, toggle tema, `?`).
+  4. Bangun Dashboard Operator `/` (`PcCard`, `PcTable`, `PcActionSheet`, `ConfirmActionDialog`, `CommandPaletteDialog`, `KeyboardShortcutsDialog`, & hook pintasan keyboard) + `React.lazy` code-splitting di `AppRoutes.tsx`.
+  5. Tambah suite tes Vitest lengkap (6 status kartu, panel aksi + dialog konfirmasi, filter/mode sentuh/pintasan keyboard, sinkronisasi realtime `DashboardHub` mock, dan performa render 100 PC `< 2 detik`).
+  6. Verifikasi penuh (Debug/Release build, `dotnet test`, Coverlet, `npm run lint/test/build`, uji jalan realtime 2 koneksi `DashboardHub` `< 1 detik`, update `PROGRESS.md` & `README.md`, push, & cek 3/3 CI).
