@@ -31,6 +31,6 @@ Untuk biaya awal Rp 20.005, diskon member 10% membuat jumlah yang dibayar turun 
 
 ## Sisa waktu dari saldo
 
-Perkiraan sisa waktu mencari durasi terpanjang yang bisa dibeli dengan saldo saat ini, mulai dari waktu server yang diberikan. Perubahan tarif mendatang ikut dihitung. Jika jadwal berikutnya belum memiliki tarif, perkiraan berhenti pada batas durasi yang masih dapat dihitung. Jika saldo berada di bawah tarif minimum, sisa waktu yang bisa dibeli adalah nol.
+Perkiraan sisa waktu mencari durasi terpanjang yang bisa dibeli dengan saldo saat ini, mulai dari waktu server yang diberikan. Bila seluruh tarif efektif per jam bernilai Rp 0 (termasuk diskon 100%) dan syarat biaya tetap/tarif minimum terpenuhi, hasil langsung ditandai tanpa batas tanpa menelusuri segmen. Untuk tarif berbayar, pencarian dibatasi maksimum 30 hari ke depan. Perubahan tarif mendatang ikut dihitung. Jika jadwal berikutnya belum memiliki tarif, perkiraan berhenti pada batas durasi yang masih dapat dihitung. Jika saldo berada di bawah tarif minimum, sisa waktu yang bisa dibeli adalah nol.
 
 Perkirakan satu sesi sebagai satu rentang waktu. Pada tarif tetap dengan pembulatan Ke atas dan tanpa penyesuaian per sesi, dua perkiraan terpisah dapat menambah pembulatan. Kupon nominal juga berlaku satu kali pada setiap perkiraan. Misalnya, kupon Rp 100 untuk satu sesi berbiaya Rp 1.000 menghasilkan Rp 900. Jika sesi itu dibuat menjadi dua perkiraan masing-masing Rp 500 dengan kupon yang sama, jumlah kedua hasilnya menjadi Rp 800.

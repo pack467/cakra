@@ -1,17 +1,73 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Shared;
 
 namespace Server.Pricing;
 
 internal readonly record struct RateSegment(DateTimeOffset Start, DateTimeOffset End, Money PerHour, PricingRule? Rule);
 
+internal readonly record struct WeeklyPeriod(long Start, Money PerHour, PricingRule? Rule);
+
+internal sealed class WeeklySchedule
+{
+    internal WeeklySchedule(
+        ImmutableArray<WeeklyPeriod> periods,
+        ImmutableArray<long> boundaries,
+        bool hasCompleteCoverage,
+        bool allRatesZero,
+        long maxPerHourRupiah)
+    {
+        Periods = periods;
+        Boundaries = boundaries;
+        HasCompleteCoverage = hasCompleteCoverage;
+        AllRatesZero = allRatesZero;
+        MaxPerHourRupiah = maxPerHourRupiah;
+    }
+
+    internal ImmutableArray<WeeklyPeriod> Periods { get; }
+
+    internal ImmutableArray<long> Boundaries { get; }
+
+    internal bool HasCompleteCoverage { get; }
+
+    internal bool AllRatesZero { get; }
+
+    internal long MaxPerHourRupiah { get; }
+}
+
 internal static class RateSchedule
 {
     private const long TicksPerWeek = 7 * TimeSpan.TicksPerDay;
+    private const int MaxCachedSchedules = 256;
+    private static readonly ConcurrentDictionary<ScheduleKey, WeeklySchedule> ScheduleCache =
+        new(ScheduleKeyComparer.Instance);
 
     internal static bool Matches(LocalTimeWindow window, DateTimeOffset instant, TimeZoneInfo zone) =>
         Matches(window, WeekTicks(instant.UtcTicks, zone.GetUtcOffset(instant).Ticks));
 
-    internal static IEnumerable<RateSegment> Enumerate(PricingContext context, DateTimeOffset start, DateTimeOffset end)
+    internal static WeeklySchedule GetSchedule(PricingContext context)
+    {
+        var key = CreateKey(context);
+        if (ScheduleCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var schedule = BuildWeek(context);
+        if (ScheduleCache.Count >= MaxCachedSchedules)
+        {
+            ScheduleCache.Clear();
+        }
+
+        return ScheduleCache.GetOrAdd(key, schedule);
+    }
+
+    internal static IEnumerable<RateSegment> Enumerate(
+        WeeklySchedule schedule,
+        TimeZoneInfo timeZone,
+        DateTimeOffset start,
+        DateTimeOffset end)
     {
         var current = start.UtcTicks;
         var endTicks = end.UtcTicks;
@@ -20,22 +76,22 @@ internal static class RateSchedule
             yield break;
         }
 
-        var periods = BuildWeek(context);
+        var periods = schedule.Periods;
         if (periods.Length == 1)
         {
             yield return CreateSegment(periods[0], current, endTicks);
             yield break;
         }
 
-        var boundaries = periods.Select(period => period.Start).ToArray();
+        var boundaries = schedule.Boundaries;
         RateSegment? pending = null;
-        foreach (var limit in OffsetChanges(context.TimeZone, current, endTicks).Append(endTicks))
+        foreach (var limit in OffsetChanges(timeZone, current, endTicks).Append(endTicks))
         {
-            var offset = context.TimeZone.GetUtcOffset(Utc(current)).Ticks;
+            var offset = timeZone.GetUtcOffset(Utc(current)).Ticks;
             while (current < limit)
             {
                 var weekTicks = WeekTicks(current, offset);
-                var index = Array.BinarySearch(boundaries, weekTicks);
+                var index = boundaries.BinarySearch(weekTicks);
                 var next = index >= 0 ? index + 1 : ~index;
                 var boundary = next < boundaries.Length ? boundaries[next] : TicksPerWeek;
                 var segmentEnd = Math.Min(limit, current + boundary - weekTicks);
@@ -65,7 +121,7 @@ internal static class RateSchedule
         }
     }
 
-    private static WeeklyPeriod[] BuildWeek(PricingContext context)
+    private static WeeklySchedule BuildWeek(PricingContext context)
     {
         var rates = context.Rules
             .Where(rule => rule switch
@@ -82,6 +138,10 @@ internal static class RateSchedule
         var bands = rates.TakeWhile(rule => rule is TimeBand).Cast<TimeBand>().ToArray();
         var boundaries = bands.SelectMany(band => WindowBoundaries(band.Window)).Append(0).Distinct().Order();
         var periods = new List<WeeklyPeriod>();
+        var hasCompleteCoverage = true;
+        var allRatesZero = true;
+        var maxPerHour = 0L;
+
         foreach (var boundary in boundaries)
         {
             var band = bands.FirstOrDefault(candidate => Matches(candidate.Window, boundary));
@@ -90,10 +150,66 @@ internal static class RateSchedule
             {
                 var rate = band?.PerHour ?? hourlyRate?.PerHour ?? Money.Zero;
                 periods.Add(new WeeklyPeriod(boundary, rate, rule));
+                if (rule is null)
+                {
+                    hasCompleteCoverage = false;
+                }
+                else if (rate.Rupiah > 0)
+                {
+                    allRatesZero = false;
+                    if (rate.Rupiah > maxPerHour)
+                    {
+                        maxPerHour = rate.Rupiah;
+                    }
+                }
             }
         }
 
-        return periods.ToArray();
+        var immutablePeriods = periods.ToImmutableArray();
+        var immutableBoundaries = periods.Select(period => period.Start).ToImmutableArray();
+        return new WeeklySchedule(
+            immutablePeriods,
+            immutableBoundaries,
+            hasCompleteCoverage,
+            hasCompleteCoverage && allRatesZero,
+            maxPerHour);
+    }
+
+    private static ScheduleKey CreateKey(PricingContext context)
+    {
+        var stamps = new List<RateRuleStamp>();
+        var hash = new HashCode();
+        hash.Add(context.PcClass);
+
+        foreach (var rule in context.Rules)
+        {
+            switch (rule)
+            {
+                case HourlyRate rate when rate.PcClass == context.PcClass:
+                    stamps.Add(new RateRuleStamp(rate, 0));
+                    hash.Add(RuntimeHelpers.GetHashCode(rate));
+                    break;
+                case TimeBand band when band.PcClass == context.PcClass:
+                    var mask = ComputeDayMask(band.Window.Days);
+                    stamps.Add(new RateRuleStamp(band, mask));
+                    hash.Add(RuntimeHelpers.GetHashCode(band));
+                    hash.Add(mask);
+                    break;
+            }
+        }
+
+        return new ScheduleKey(context.PcClass, stamps.ToArray(), hash.ToHashCode());
+    }
+
+    private static byte ComputeDayMask(IReadOnlyCollection<DayOfWeek> days)
+    {
+        byte mask = 0;
+        foreach (var day in days)
+        {
+            mask |= (byte)(1 << (int)day);
+        }
+
+        return mask;
     }
 
     private static IEnumerable<long> WindowBoundaries(LocalTimeWindow window)
@@ -214,5 +330,39 @@ internal static class RateSchedule
 
     private static DateTimeOffset Utc(long ticks) => new(ticks, TimeSpan.Zero);
 
-    private readonly record struct WeeklyPeriod(long Start, Money PerHour, PricingRule? Rule);
+    private readonly record struct RateRuleStamp(PricingRule Rule, byte DayMask);
+
+    private readonly struct ScheduleKey(PcClass pcClass, RateRuleStamp[] stamps, int hash)
+    {
+        internal PcClass PcClass { get; } = pcClass;
+
+        internal RateRuleStamp[] Stamps { get; } = stamps;
+
+        internal int Hash { get; } = hash;
+    }
+
+    private sealed class ScheduleKeyComparer : IEqualityComparer<ScheduleKey>
+    {
+        internal static readonly ScheduleKeyComparer Instance = new();
+
+        public bool Equals(ScheduleKey x, ScheduleKey y)
+        {
+            if (x.PcClass != y.PcClass || x.Stamps.Length != y.Stamps.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < x.Stamps.Length; i++)
+            {
+                if (!ReferenceEquals(x.Stamps[i].Rule, y.Stamps[i].Rule) || x.Stamps[i].DayMask != y.Stamps[i].DayMask)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public int GetHashCode(ScheduleKey obj) => obj.Hash;
+    }
 }

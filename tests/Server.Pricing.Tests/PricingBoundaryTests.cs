@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Shared;
 
 namespace Server.Pricing.Tests;
@@ -91,6 +92,173 @@ public class PricingBoundaryTests
 
         Assert.True(result.IsUnlimited);
         Assert.Equal(DateTimeOffset.MaxValue - Now, result.Duration);
+    }
+
+    [Fact]
+    public void HundredPercentDiscountWithTimeBandReturnsUnlimitedRapidly()
+    {
+        var night = new TimeBand(
+            2,
+            10,
+            "Malam",
+            new LocalTimeWindow(Enum.GetValues<DayOfWeek>(), new TimeOnly(22, 0), new TimeOnly(6, 0)),
+            PcClass.Regular,
+            Money.FromRupiah(3_000));
+        var context = new PricingContext(PcClass.Regular,
+        [
+            new HourlyRate(1, 0, PcClass.Regular, Money.FromRupiah(6_000)),
+            night,
+            new MemberDiscount(3, 0, "Staff", 100),
+        ])
+        {
+            MemberLevel = "Staff",
+        };
+
+        var stopwatch = Stopwatch.StartNew();
+        RemainingTime result = default!;
+        for (var i = 0; i < 10; i++)
+        {
+            result = Engine.RemainingFor(context, Money.FromRupiah(10_000), Now.AddMinutes(i));
+        }
+
+        stopwatch.Stop();
+
+        Assert.True(result.IsUnlimited);
+        Assert.Equal(DateTimeOffset.MaxValue - Now.AddMinutes(9).ToUniversalTime(), result.Duration);
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(2),
+            $"Expected 10x RemainingFor for 100% discount to finish quickly, but took {stopwatch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public void HundredPercentDiscountStillRespectsMinimumChargeWhenBalanceIsBelowMinimum()
+    {
+        var context = Flat(
+            6_000,
+            new MemberDiscount(2, 0, "Staff", 100),
+            new MinimumCharge(3, 0, Money.FromRupiah(2_000))) with
+        {
+            MemberLevel = "Staff",
+        };
+
+        var insufficient = Engine.RemainingFor(context, Money.FromRupiah(500), Now);
+        var sufficient = Engine.RemainingFor(context, Money.FromRupiah(2_000), Now);
+
+        Assert.Equal(TimeSpan.Zero, insufficient.Duration);
+        Assert.False(insufficient.IsUnlimited);
+        Assert.True(sufficient.IsUnlimited);
+    }
+
+    [Fact]
+    public void HundredPercentCouponAndZeroRateUnpaidPackageHandleFixedCostsCorrectly()
+    {
+        var unpaidPackage = new Package(2, 0, "Paket", TimeSpan.FromHours(1), Money.FromRupiah(5_000));
+        var freeByCoupon = Flat(
+            6_000,
+            new CouponRule(3, 0, "GRATIS100", Percent: 100)) with
+        {
+            ActivePackage = new PackageActivation(unpaidPackage, Now, AlreadyPaid: false),
+            Coupon = new CouponUse("GRATIS100"),
+        };
+
+        Assert.True(Engine.RemainingFor(freeByCoupon, Money.Zero, Now).IsUnlimited);
+
+        var fixedCouponOnFreeHourly = Flat(
+            0,
+            new CouponRule(3, 0, "POTONG2K", FixedDiscount: Money.FromRupiah(2_000))) with
+        {
+            ActivePackage = new PackageActivation(unpaidPackage, Now, AlreadyPaid: false),
+            Coupon = new CouponUse("POTONG2K"),
+        };
+
+        Assert.Equal(TimeSpan.Zero, Engine.RemainingFor(fixedCouponOnFreeHourly, Money.FromRupiah(2_000), Now).Duration);
+        Assert.True(Engine.RemainingFor(fixedCouponOnFreeHourly, Money.FromRupiah(3_000), Now).IsUnlimited);
+    }
+
+    [Fact]
+    public void PaidRateSearchIsCappedAtThirtyDays()
+    {
+        var night = new TimeBand(
+            2,
+            10,
+            "Malam",
+            new LocalTimeWindow(Enum.GetValues<DayOfWeek>(), new TimeOnly(22, 0), new TimeOnly(6, 0)),
+            PcClass.Regular,
+            Money.FromRupiah(50));
+        var context = new PricingContext(PcClass.Regular,
+        [
+            new HourlyRate(1, 0, PcClass.Regular, Money.FromRupiah(100)),
+            night,
+        ]);
+
+        var result = Engine.RemainingFor(context, Money.FromRupiah(10_000_000), Now);
+
+        Assert.Equal(TimeSpan.FromDays(30), result.Duration);
+        Assert.False(result.IsUnlimited);
+    }
+
+    [Fact]
+    public void ThreeHundredNormalRemainingTimeCalculationsStayAccurateAndFast()
+    {
+        var night = new TimeBand(
+            2,
+            10,
+            "Malam",
+            new LocalTimeWindow(Enum.GetValues<DayOfWeek>(), new TimeOnly(22, 0), new TimeOnly(6, 0)),
+            PcClass.Regular,
+            Money.FromRupiah(3_000));
+        var context = new PricingContext(PcClass.Regular,
+        [
+            new HourlyRate(1, 0, PcClass.Regular, Money.FromRupiah(6_000)),
+            night,
+            new BillingUnit(4, 0, 5),
+        ]);
+
+        var first = Engine.RemainingFor(context, Money.FromRupiah(50_000), Now);
+        Assert.Equal(TimeSpan.FromHours(8) + TimeSpan.FromMinutes(20), first.Duration);
+        Assert.False(first.IsUnlimited);
+
+        var stopwatch = Stopwatch.StartNew();
+        for (var i = 0; i < 300; i++)
+        {
+            _ = Engine.RemainingFor(context, Money.FromRupiah(50_000), Now.AddMinutes(i));
+        }
+
+        stopwatch.Stop();
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(5),
+            $"Expected 300x RemainingFor to complete within 5s, but took {stopwatch.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
+    public void WeeklyScheduleCacheUpdatesWhenProfileRulesOrClassChange()
+    {
+        var mutableRules = new List<PricingRule>
+        {
+            new HourlyRate(1, 0, PcClass.Regular, Money.FromRupiah(6_000)),
+            new HourlyRate(2, 0, PcClass.VIP, Money.FromRupiah(12_000)),
+        };
+        var context = new PricingContext(PcClass.Regular, mutableRules);
+
+        Assert.Equal(6_000L, Engine.Estimate(context, Now, Now.AddHours(1)).Total.Rupiah);
+        Assert.Equal(TimeSpan.FromHours(1), Engine.RemainingFor(context, Money.FromRupiah(6_000), Now).Duration);
+
+        // Switching PC class uses VIP schedule.
+        var vipContext = context with { PcClass = PcClass.VIP };
+        Assert.Equal(12_000L, Engine.Estimate(vipContext, Now, Now.AddHours(1)).Total.Rupiah);
+        Assert.Equal(TimeSpan.FromMinutes(30), Engine.RemainingFor(vipContext, Money.FromRupiah(6_000), Now).Duration);
+
+        // Adding a higher-priority band to the underlying rules list invalidates/replaces the schedule.
+        mutableRules.Add(new TimeBand(
+            3,
+            10,
+            "Promo siang",
+            new LocalTimeWindow([DayOfWeek.Monday], new TimeOnly(11, 0), new TimeOnly(15, 0)),
+            PcClass.Regular,
+            Money.FromRupiah(3_000)));
+
+        Assert.Equal(3_000L, Engine.Estimate(context, Now, Now.AddHours(1)).Total.Rupiah);
+        Assert.Equal(TimeSpan.FromHours(2), Engine.RemainingFor(context, Money.FromRupiah(6_000), Now).Duration);
     }
 
     [Fact]

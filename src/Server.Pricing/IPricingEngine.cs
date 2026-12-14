@@ -26,8 +26,9 @@ public interface IPricingEngine
 
     /// <summary>Finds the longest duration affordable from the supplied start time.</summary>
     /// <remarks>
-    /// Duration is measured in ticks and capped by the largest representable UTC timestamp. The result
-    /// indicates unlimited time when the balance covers the entire representable horizon.
+    /// When all effective hourly rates across the week evaluate to zero and any fixed or minimum charges are
+    /// covered, the engine immediately returns unlimited time up to the largest representable UTC timestamp.
+    /// Otherwise, the binary search is bounded by a 30-day horizon.
     /// </remarks>
     RemainingTime RemainingFor(PricingContext ctx, Money balance, DateTimeOffset now);
 }

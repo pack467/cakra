@@ -5,6 +5,8 @@ namespace Server.Pricing;
 
 public sealed class PricingEngine : IPricingEngine
 {
+    public static readonly TimeSpan MaxSearchHorizon = TimeSpan.FromDays(30);
+
     public Quote Estimate(PricingContext ctx, DateTimeOffset start, DateTimeOffset end)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(end, start);
@@ -29,17 +31,23 @@ public sealed class PricingEngine : IPricingEngine
             return new RemainingTime(TimeSpan.Zero);
         }
 
+        if (calculation.CoversUnlimitedHorizon(balance.Rupiah))
+        {
+            return new RemainingTime(TimeSpan.FromTicks(limit), IsUnlimited: true);
+        }
+
+        var searchLimit = Math.Min(MaxSearchHorizon.Ticks, limit);
         var lower = 0L;
-        var upper = Math.Min(TimeSpan.TicksPerSecond, limit);
+        var upper = Math.Min(TimeSpan.TicksPerSecond, searchLimit);
         while (CanAfford(upper))
         {
-            if (upper == limit)
+            if (upper == searchLimit)
             {
-                return new RemainingTime(TimeSpan.FromTicks(limit), IsUnlimited: true);
+                return new RemainingTime(TimeSpan.FromTicks(searchLimit), IsUnlimited: searchLimit == limit);
             }
 
             lower = upper;
-            upper = Math.Min(upper * 2, limit);
+            upper = Math.Min(upper * 2, searchLimit);
         }
 
         while (upper - lower > 1)
@@ -73,8 +81,11 @@ public sealed class PricingEngine : IPricingEngine
 
     private sealed class Calculation
     {
+        private const long SafeUnlimitedHourlyCeiling = long.MaxValue / (365L * 24 * 10_000);
+
         private readonly PricingContext context;
         private readonly DateTimeOffset start;
+        private readonly WeeklySchedule schedule;
         private readonly BillingUnit? billingUnit;
         private readonly MinimumCharge? minimum;
         private readonly MemberDiscount? memberDiscount;
@@ -86,6 +97,7 @@ public sealed class PricingEngine : IPricingEngine
             Validate(context);
             this.context = context;
             this.start = start;
+            schedule = RateSchedule.GetSchedule(context);
             billingUnit = FindRule<BillingUnit>(context.Rules);
             minimum = FindRule<MinimumCharge>(context.Rules);
             memberDiscount = FindRule<MemberDiscount>(context.Rules,
@@ -100,6 +112,38 @@ public sealed class PricingEngine : IPricingEngine
             }
 
             package = FindPackage(context);
+        }
+
+        public bool CoversUnlimitedHorizon(long balanceRupiah)
+        {
+            if (!schedule.HasCompleteCoverage)
+            {
+                return false;
+            }
+
+            var zeroEffectiveHourly = schedule.AllRatesZero
+                || ((memberDiscount is { Percent: 100 } || couponDiscount is { Percent: 100 })
+                    && schedule.MaxPerHourRupiah <= SafeUnlimitedHourlyCeiling);
+            if (!zeroEffectiveHourly)
+            {
+                return false;
+            }
+
+            var fixedCost = package is { } active && active.End > start ? active.Price : 0L;
+            if (memberDiscount is { } member)
+            {
+                fixedCost = AfterPercentDiscount(fixedCost, member.Percent);
+            }
+
+            if (couponDiscount is { } coupon)
+            {
+                fixedCost = coupon.Percent is { } percent
+                    ? AfterPercentDiscount(fixedCost, percent)
+                    : Math.Max(0, fixedCost - coupon.FixedDiscount!.Value.Rupiah);
+            }
+
+            var maxRequiredBalance = Math.Max(fixedCost, minimum?.Amount.Rupiah ?? 0L);
+            return maxRequiredBalance <= balanceRupiah;
         }
 
         public long? Evaluate(DateTimeOffset end, List<QuoteLine>? lines = null)
@@ -119,7 +163,7 @@ public sealed class PricingEngine : IPricingEngine
             long hourlyTotal = 0;
             foreach (var (rangeStart, rangeEnd) in HourlyRanges(billedTicks))
             {
-                foreach (var band in RateSchedule.Enumerate(context, rangeStart, rangeEnd))
+                foreach (var band in RateSchedule.Enumerate(schedule, context.TimeZone, rangeStart, rangeEnd))
                 {
                     if (band.Rule is not { } rule)
                     {
