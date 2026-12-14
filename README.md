@@ -7,6 +7,7 @@ Rancangan teknis lengkap, aturan tarif, keputusan arsitektur, dan progres pengem
 - [Progres Pengembangan](docs/PROGRESS.md)
 - [Aturan Mesin Tarif](docs/pricing-rules.md)
 - [ADR 0001 — Pilihan Stack](docs/adr/0001-stack.md)
+- [ADR 0002 — Pemilihan Algoritma Hash Password](docs/adr/0002-password-hashing.md)
 
 ## Prinsip Inti
 
@@ -75,11 +76,13 @@ Set-Location ../..
 dotnet run --project src/Server.Api
 ```
 
-- Web UI & SPA: `https://localhost:5443` (HTTP `http://localhost:5080` otomatis redirect ke HTTPS `5443`).
-- Health check: `GET https://localhost:5443/health`
-- Info sistem: `GET https://localhost:5443/api/system/info`
+- Web UI & SPA: `https://localhost:5443` (HTTP `http://localhost:5080` otomatis redirect ke HTTPS `5443`). Saat server kosong pertama kali dijalankan, browser otomatis diarahkan ke `/setup` untuk membuat akun Owner pertama lalu `/setup-2fa`.
+- Health check (publik): `GET https://localhost:5443/health`
+- Info publik login/setup: `GET https://localhost:5443/api/system/public-info`
+- Info sistem lengkap (`CanManage` — Admin/Owner): `GET https://localhost:5443/api/system/info`
 - OpenAPI & Swagger UI (**Development saja**): `https://localhost:5443/openapi/v1.json` dan `https://localhost:5443/swagger`
 - Log bergulir Serilog (retensi 14 hari): default `%ProgramData%\Billing\logs` (bisa diubah lewat `Server:LogDirectory`).
+- Key ring DataProtection (DPAPI di Windows): default `%ProgramData%\Billing\keys` (bisa diubah lewat `Server:KeysDirectory`).
 
 ### Antarmuka Web
 
@@ -106,5 +109,6 @@ Workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) menjalankan tiga j
 
 ## Status Saat Ini
 
-- **Fase 0 (Fondasi) — Tahap 01–05 selesai:** monorepo & CI, kontrak `Shared`, mesin tarif `Server.Pricing` (cakupan baris 97,06%), lapisan data EF Core SQLite/PostgreSQL beserta migrasi awal, dan kerangka host `Server.Api` (Windows Service, Kestrel HTTPS/HTTP redirect, Serilog, 13 modul modular monolith, migrasi otomatis + backup SQLite pra-migrasi, `ProblemDetails`, FluentValidation, `/health`, `/api/system/info`, OpenAPI/Swagger Development, serta penyajian SPA `wwwroot`).
-- **Berikutnya:** Tahap 06 — Modul `Auth & Roles` (autentikasi dashboard, peran, lockout, dan 2FA Owner).
+- **Fase 0 (Fondasi) — Tahap 01–05 selesai:** monorepo & CI, kontrak `Shared`, mesin tarif `Server.Pricing`, lapisan data EF Core SQLite/PostgreSQL, dan kerangka host `Server.Api`.
+- **Fase 1 (MVP) — Tahap 06 (`Auth & Roles`) selesai:** login cookie `HttpOnly` + `Secure` + `SameSite=Strict`, proteksi Antiforgery (`X-XSRF-TOKEN`), hash password PBKDF2 ([ADR 0002](docs/adr/0002-password-hashing.md)), lockout 5x gagal/15 menit berbasis `TimeProvider`, rate limiter per IP, 2FA TOTP RFC 6238 wajib untuk Owner (secret terenkripsi `IDataProtector`/DPAPI), setup Owner pertama aman konkuren, CRUD `/api/users` dengan policy `CanOperate`/`CanManage`/`OwnerOnly`, audit append-only, serta UI dashboard Web (`/setup`, `/login`, `/setup-2fa`, `/`, `/users`, `/forbidden`) dengan i18n `id`/`en`.
+- **Berikutnya:** Tahap 07 — Modul `Devices` & Pairing PC klien.
