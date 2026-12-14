@@ -1,3 +1,3 @@
 # Modul Members & Wallet
 
-Mengelola akun member, level diskon, dompet, dan buku besar transaksi append-only (`SUM(ledger_entries.amount)` tanpa kolom saldo mutable) termasuk top-up, bonus, dan entri pembalik. Memiliki tabel `members`, `member_levels`, `wallets`, dan `ledger_entries`; diimplementasikan pada Tahap 15.
+Mengelola akun member, level diskon, dompet, dan buku besar transaksi append-only (`SUM(ledger_entries.amount)` tanpa kolom saldo mutable). Memiliki tabel `members`, `member_levels`, `wallets`, dan `ledger_entries`. Pada Tahap 11 tersedia implementasi MVP `IWalletService` (`WalletService` + `MemberPinHashingService` PBKDF2) beserta endpoint dasar `GET/POST /api/members`, `GET /api/members/{id}/balance`, dan `POST /api/members/{id}/topup` untuk mendukung login member & pemotongan sesi; CRUD lengkap, reset PIN, bonus top-up, reversal, pemotongan per unit, ekspor CSV, dan UI halaman Member dilanjutkan pada Tahap 15.
