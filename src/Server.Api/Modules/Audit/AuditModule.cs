@@ -8,6 +8,7 @@ public static class AuditModule
     public static IServiceCollection AddAuditModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IAuditLogger, AuditLogger>();
         return services;
     }
 
