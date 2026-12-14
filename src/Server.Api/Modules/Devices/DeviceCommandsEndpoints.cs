@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -105,7 +106,6 @@ internal static class DeviceCommandsEndpoints
 
     private static async Task<IResult> SendLockCommandAsync(
         Guid id,
-        DeviceCommandRequest? request,
         IValidator<DeviceCommandRequest> validator,
         HttpContext httpContext,
         BillingDbContext db,
@@ -114,6 +114,13 @@ internal static class DeviceCommandsEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        var (ok, request, errorResult) = await TryReadOptionalJsonBodyAsync<DeviceCommandRequest>(httpContext, cancellationToken)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            return errorResult!;
+        }
+
         if (request is not null)
         {
             var validation = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
@@ -133,7 +140,6 @@ internal static class DeviceCommandsEndpoints
 
     private static async Task<IResult> SendUnlockCommandAsync(
         Guid id,
-        DeviceCommandRequest? request,
         IValidator<DeviceCommandRequest> validator,
         HttpContext httpContext,
         BillingDbContext db,
@@ -142,6 +148,13 @@ internal static class DeviceCommandsEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        var (ok, request, errorResult) = await TryReadOptionalJsonBodyAsync<DeviceCommandRequest>(httpContext, cancellationToken)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            return errorResult!;
+        }
+
         if (request is not null)
         {
             var validation = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
@@ -180,7 +193,6 @@ internal static class DeviceCommandsEndpoints
 
     private static async Task<IResult> SendRestartCommandAsync(
         Guid id,
-        DevicePowerCommandRequest? request,
         IValidator<DevicePowerCommandRequest> validator,
         HttpContext httpContext,
         BillingDbContext db,
@@ -189,6 +201,13 @@ internal static class DeviceCommandsEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        var (ok, request, errorResult) = await TryReadOptionalJsonBodyAsync<DevicePowerCommandRequest>(httpContext, cancellationToken)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            return errorResult!;
+        }
+
         var effective = request ?? new DevicePowerCommandRequest();
         var validation = await validator.ValidateAsync(effective, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid)
@@ -207,7 +226,6 @@ internal static class DeviceCommandsEndpoints
 
     private static async Task<IResult> SendShutdownCommandAsync(
         Guid id,
-        DevicePowerCommandRequest? request,
         IValidator<DevicePowerCommandRequest> validator,
         HttpContext httpContext,
         BillingDbContext db,
@@ -216,6 +234,13 @@ internal static class DeviceCommandsEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        var (ok, request, errorResult) = await TryReadOptionalJsonBodyAsync<DevicePowerCommandRequest>(httpContext, cancellationToken)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            return errorResult!;
+        }
+
         var effective = request ?? new DevicePowerCommandRequest();
         var validation = await validator.ValidateAsync(effective, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid)
@@ -230,6 +255,51 @@ internal static class DeviceCommandsEndpoints
 
         return await DispatchCommandAsync(id, command, httpContext, db, audit, dispatcher, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private static async Task<(bool Ok, T? Value, IResult? ErrorResult)> TryReadOptionalJsonBodyAsync<T>(
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var request = httpContext.Request;
+        if (request.ContentLength is 0)
+        {
+            return (true, default, null);
+        }
+
+        if (!request.HasJsonContentType())
+        {
+            if (request.ContentLength is null)
+            {
+                return (true, default, null);
+            }
+
+            return (
+                false,
+                default,
+                AuthEndpoints.ProblemResult(
+                    StatusCodes.Status415UnsupportedMediaType,
+                    "Unsupported media type.",
+                    "Body perintah harus berformat application/json.",
+                    "unsupported_media_type"));
+        }
+
+        try
+        {
+            var value = await request.ReadFromJsonAsync<T>(cancellationToken).ConfigureAwait(false);
+            return (true, value, null);
+        }
+        catch (JsonException)
+        {
+            return (
+                false,
+                default,
+                AuthEndpoints.ProblemResult(
+                    StatusCodes.Status400BadRequest,
+                    "Invalid JSON payload.",
+                    "Payload JSON perintah tidak valid.",
+                    "invalid_json_payload"));
+        }
     }
 
     private static async Task<IResult> DispatchCommandAsync(

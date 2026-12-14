@@ -92,6 +92,14 @@ public sealed class ConnectionRegistry : IDisposable
         }
     }
 
+    public bool HasPendingDisconnectGrace(Guid deviceId)
+    {
+        lock (sync)
+        {
+            return pendingGraceTimers.ContainsKey(deviceId);
+        }
+    }
+
     public void ScheduleDisconnectGrace(Guid deviceId, TimeSpan gracePeriod, Func<Task> onGraceElapsed)
     {
         ArgumentNullException.ThrowIfNull(onGraceElapsed);
