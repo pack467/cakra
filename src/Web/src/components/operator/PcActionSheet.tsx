@@ -98,7 +98,7 @@ export function PcActionSheet({
   }
 
   const startSessionMutation = useMutation({
-    mutationFn: api.startSession,
+    mutationFn: (payload: Parameters<typeof api.startSession>[0]) => api.startSession(payload),
     onSuccess: () => {
       setFeedbackError(null)
       setFeedbackSuccess(t('operator.sheet.sessionStartedSuccess'))
