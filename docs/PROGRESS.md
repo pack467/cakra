@@ -100,32 +100,26 @@ Build .NET Debug dan Release lulus tanpa warning. Seluruh 244 tes .NET lulus (0 
 
 Build .NET Debug dan Release lulus tanpa warning. Seluruh 266 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (263/263) dan `Category=Postgres` (3/3: 1 `Server.Data.Tests` + 2 `Server.Api.Tests`) lulus. Pemeriksaan `has-pending-model-changes` untuk SQLite dan PostgreSQL bersih. Coverlet mencatat cakupan baris `Server.Pricing` 97,86% (branch 91,50%), `Server.Api` 85,20% (branch 58,02%), dan modul `Server.Api.Modules.Auth` 89,14% (1.034/1.160 baris). Di `src/Web`, `npm run lint`, `npm test` (12/12), dan `npm run build` lulus. Uji jalan lokal nyata via `curl` terhadap `https://localhost:5443` berhasil untuk seluruh skenario wajib.
 
-## [07] Devices & Pairing — RENCANA (14 Desember 2026)
+## [07] Devices & Pairing — SELESAI (14 Desember 2026)
 
-- **Keputusan arsitektur:**
-  - Tidak ada paket NuGet atau npm baru; seluruh kriptografi (`RandomNumberGenerator`, `SHA256`, `CryptographicOperations.FixedTimeEquals`), autentikasi skema `"Device"`, dan rate limiter memakai pustaka bawaan .NET 10. Kontrak `Shared` tidak diubah.
-  - Skema autentikasi `"Device"` (`Authorization: Device <deviceId>:<deviceSecret>`) didaftarkan berdampingan dengan `"Cookies"` tanpa mengganti skema default dashboard browser.
-  - `POST /api/devices/pair` dikecualikan dari `ApiAntiforgeryMiddleware` (karena dipanggil proses klien Windows/installer), tetapi tetap tunduk pada `SetupRequiredMiddleware` (`409 setupRequired`) dan dilindungi rate limiter per IP (`devices-pair-per-ip`).
-  - Batas antarmodul dijaga lewat `IPricingProfileLookup` + `GET /api/pricing/profiles` di modul `Pricing` dan `IPolicyLookup` + `GET /api/policies` di modul `Policies`.
-  - Penghapusan Grup PC menolak dengan `409 Conflict` bila masih ada PC terdaftar pada grup tersebut agar PC tidak diam-diam kehilangan referensi tarif.
-- **Perubahan skema (migrasi baru untuk SQLite dan PostgreSQL):**
-  - `devices`: tambah `hostname` (`varchar(100)`), `machine_fingerprint` (`varchar(128)`, index `ix_devices_machine_fingerprint`), `created_at` (`DateTimeOffset` UTC, wajib), dan `revoked_at` (`DateTimeOffset?`).
-  - `pairing_tokens`: tambah `max_uses` (`int`, wajib, default 1), `used_count` (`int`, wajib, default 0), `label` (`varchar(100)`), `default_group_id` (`Guid?`, FK `SetNull` ke `device_groups`), `created_at` (`DateTimeOffset` UTC, wajib), `created_by` (`varchar(128)`), dan `revoked_at` (`DateTimeOffset?`).
-- **Daftar endpoint:**
-  - `POST /api/devices/pair` (publik terhadap cookie, bebas CSRF, rate limit per IP, wajib setup selesai): pairing perangkat, deteksi kloning (`machineFingerprint` sama & MAC beda -> device baru), re-pair MAC sama, kembalikan `{ deviceId, deviceSecret, serverCertThumbprint }`.
-  - `GET /api/devices/me` (`AuthenticationSchemes = "Device"`): verifikasi identitas perangkat untuk menguji handler `"Device"` sebelum SignalR di Tahap 08.
-  - `GET /api/pairing-tokens`, `POST /api/pairing-tokens`, `POST /api/pairing-tokens/{id}/revoke` (`CanManage`, CSRF).
-  - `GET /api/device-groups`, `GET /api/device-groups/{id}` (`CanOperate`); `POST /api/device-groups`, `PUT /api/device-groups/{id}`, `DELETE /api/device-groups/{id}` (`CanManage`, CSRF).
-  - `GET /api/devices`, `GET /api/devices/{id}` (`CanOperate`); `PUT /api/devices/{id}`, `POST /api/devices/{id}/revoke` (`CanManage`, CSRF).
-  - Lookup baca-saja lintas modul: `GET /api/pricing/profiles` dan `GET /api/policies` (`CanOperate`).
-- **Halaman Web (`src/Web`):**
-  - `/devices` (`CanManage`): tabel PC, edit nama/grup, tombol Revoke, form buat token pairing dengan tampilan kode besar + perintah `ClientSetup.msi /qn SERVER=<host> TOKEN=<kode>` siap salin, serta daftar/cabut token.
-  - `/device-groups` (`CanManage`): daftar grup PC, form tambah/ubah grup (nama, kelas PC, profil tarif, policy), dan hapus grup.
-  - Menu sidebar `PC` dan `Grup PC` khusus `CanManage` (`Admin`/`Owner`), seluruh teks via i18n `id`/`en`.
-- **Urutan sub-tugas:**
-  1. Pembaruan POCO `Device` & `PairingToken`, konfigurasi EF, dan migrasi SQLite & PostgreSQL + tes data.
-  2. Primitif Devices (`PairingCodeGenerator`, `DeviceSecretCrypto`, `MacAddressNormalizer`, `DeviceAuthHeaderParser`, `IDeviceSessionTerminator`) + tes unit.
-  3. Lookup modul `Pricing` & `Policies`, skema autentikasi `"Device"`, pengecualian CSRF khusus `/api/devices/pair`, rate limiter pairing, endpoint token pairing + `POST /api/devices/pair` + `GET /api/devices/me` + tes integrasi HTTPS.
-  4. CRUD `/api/device-groups`, CRUD `/api/devices`, `POST /api/devices/{id}/revoke`, serta tes integrasi SQLite & PostgreSQL (`Category=Postgres`).
-  5. UI Web `/devices`, `/device-groups`, sidebar & route guard, i18n `id`/`en`, dan tes Vitest.
-  6. Verifikasi akhir (build Debug/Release, seluruh tes & cakupan, uji jalan lokal `curl`, pembaruan dokumen, push & cek CI).
+- **Dibuat:**
+  - **Skema & migrasi DB:** pembaruan POCO `Device` (`hostname`, `machine_fingerprint` + index `ix_devices_machine_fingerprint`, `created_at`, `revoked_at`) dan `PairingToken` (`max_uses`, `used_count`, `label`, `default_group_id` FK `SetNull`, `created_at`, `created_by`, `revoked_at`) di `Server.Core`, konfigurasi Fluent API snake_case di `Server.Data`, dan migrasi `AddDevicePairingFields` untuk SQLite (`Migrations/Sqlite`) dan PostgreSQL (`Migrations/Postgres`).
+  - **Primitif Devices:** `PairingCodeGenerator` (8 karakter acak kriptografis dari 32 huruf/angka huruf besar tanpa karakter ambigu `0/O/1/I`), `DeviceSecretCrypto` (secret 32 byte Base64Url, hash SHA-256 hex, verifikasi constant-time `CryptographicOperations.FixedTimeEquals`), `MacAddressNormalizer` (kanonisasi ke `AA:BB:CC:DD:EE:FF` serta penolakan MAC nol/broadcast), `DeviceAuthHeaderParser` (`Authorization: Device <deviceId>:<deviceSecret>`), `IDeviceSessionTerminator`/`NoOpDeviceSessionTerminator` (hook untuk pemutusan SignalR di Tahap 08), `PairingCoordinator`, dan `IServerCertificateThumbprintProvider`.
+  - **Lookup Lintas Modul:** `IPricingProfileLookup` + `GET /api/pricing/profiles` (`CanOperate`) di modul `Pricing` dan `IPolicyLookup` + `GET /api/policies` (`CanOperate`) di modul `Policies` agar modul `Devices` dan UI Grup PC tidak mengakses tabel modul lain secara langsung.
+  - **Autentikasi `"Device"` & Pairing:** `DeviceAuthenticationHandler` berdampingan dengan `"Cookies"` (tanpa mengubah skema default dashboard), policy `DeviceAuthenticated`, `GET /api/devices/me` (`AuthenticationSchemes = "Device"`), pengecualian `ApiAntiforgeryMiddleware` khusus `POST /api/devices/pair` dengan rate limiter per IP `devices-pair-per-ip` dan Setup Gate aktif, klaim kuota token atomik (`ExecuteUpdateAsync` dalam transaksi), deteksi kloning disk image (`machineFingerprint` sama & MAC beda -> buat perangkat baru dengan nama unik), re-pair MAC sama dengan rotasi secret, serta `serverCertThumbprint`.
+  - **CRUD & Pencabutan:** `GET/POST /api/pairing-tokens` + `POST /api/pairing-tokens/{id}/revoke` (`CanManage`), CRUD `/api/device-groups` (`GET` `CanOperate`, `POST/PUT/DELETE` `CanManage`; menolak hapus grup yang masih memiliki PC dengan `409 device_group_in_use`), CRUD `/api/devices` (`GET` `CanOperate`, `PUT` `CanManage`), dan `POST /api/devices/{id}/revoke` (`CanManage`, mengosongkan `token_hash`, mengisi `revoked_at`, memanggil `IDeviceSessionTerminator`, dan segera menolak auth `"Device"` dengan `401`). Seluruh aksi sensitif tercatat di `audit_log` tanpa membocorkan token mentah/hash/secret.
+  - **Web (`src/Web`):** halaman `/devices` (`CanManage`: tabel PC, edit nama/grup, cabut akses, form pembuat token pairing dengan tampilan kode besar + perintah siap salin `ClientSetup.msi /qn SERVER=<host> TOKEN=<kode>`, riwayat & cabut token), halaman `/device-groups` (`CanManage`: daftar, tambah, ubah, hapus grup PC beserta kelas PC & lookup tarif/policy), menu sidebar & route guard `CanManage`, i18n `id`/`en`, serta tes Vitest baru (total 14/14 lulus).
+- **Paket baru:** tidak ada paket NuGet maupun npm baru. Kontrak `Shared` tidak diubah.
+- **Keputusan/asumsi:**
+  - Penghapusan Grup PC menolak dengan `409 Conflict` (`device_group_in_use`) jika masih ada PC terdaftar pada grup tersebut agar PC tidak diam-diam kehilangan kelas/profil tarif; grup kosong dapat dihapus bersih (`204`).
+  - Format MAC dinormalisasi ke huruf besar dipisah titik dua (`AA:BB:CC:DD:EE:FF`).
+  - `serverCertThumbprint` membaca `Server:CertificateThumbprint` (mengembalikan `null` bila belum dikonfigurasi pada `TestServer`/dev cert lokal); CA internal & thumbprint sertifikat otomatis dilengkapi pada Tahap 14 dan dipakai pinning oleh `Client.Service` di Tahap 09.
+- **Cara menguji manual:** bangun Web (`npm run build` di `src/Web`), jalankan `dotnet run --project src/Server.Api -e ASPNETCORE_ENVIRONMENT=Development`, masuk sebagai Admin/Owner, buka `/device-groups` untuk membuat grup `VIP`, buka `/devices` untuk membuat token pairing dan salin perintah `ClientSetup.msi`, uji `POST /api/devices/pair` dan `GET /api/devices/me` via `curl`, lalu uji pencabutan perangkat (`revoke`).
+- **Utang teknis / TODO:**
+  - **Tahap 08:** `ClientHub` (`[Authorize(AuthenticationSchemes = "Device")]`), `DashboardHub`, `ConnectionRegistry`, implementasi nyata `IDeviceSessionTerminator` (memutus koneksi SignalR saat revoke), `CommandDispatcher` idempoten, dan `DeviceWatchdog`.
+  - **Tahap 09:** penyimpanan `deviceSecret` terenkripsi DPAPI (`LocalMachine`) dan pinning `serverCertThumbprint` di `Client.Service`.
+  - **Tahap 11:** penanganan kelas PC tanpa tarif (mis. `Console`).
+  - **Tahap 14:** pembuatan CA internal & sertifikat server otomatis, wizard `/setup` lengkap, dan installer MSI.
+  - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2).
+
+Build .NET Debug dan Release lulus tanpa warning. Seluruh 286 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (282/282) dan `Category=Postgres` (4/4: 1 `Server.Data.Tests` + 3 `Server.Api.Tests`) lulus. Pemeriksaan `has-pending-model-changes` untuk SQLite dan PostgreSQL bersih. Coverlet mencatat cakupan baris `Server.Pricing` 97,86% (branch 91,50%), `Server.Api` 86,67% (branch 61,90%), modul `Auth` 89,17%, dan modul `Devices` 89,01%. Di `src/Web`, `npm run lint`, `npm test` (14/14), dan `npm run build` lulus. Uji jalan lokal nyata via `curl` terhadap `https://localhost:5443` berhasil untuk seluruh skenario pairing, auth `"Device"`, deteksi kloning, dan revoke.
