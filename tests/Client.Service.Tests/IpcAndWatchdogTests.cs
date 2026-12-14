@@ -63,6 +63,11 @@ public sealed class IpcAndWatchdogTests : IDisposable
         ShellIpcCodec.TryParse(loginLine, out var loginMsg).Should().BeTrue();
         loginMsg!.DeserializePayload<LoginRequestIpcPayload>()!.Username.Should().Be("member1");
 
+        var callLine = ShellIpcCodec.SerializeCallOperator(new CallOperatorIpcPayload("Butuh bantuan headset"));
+        ShellIpcCodec.TryParse(callLine, out var callMsg).Should().BeTrue();
+        callMsg!.Type.Should().Be(ShellIpcMessageTypes.CallOperator);
+        callMsg.DeserializePayload<CallOperatorIpcPayload>()!.Message.Should().Be("Butuh bantuan headset");
+
         // Malformed, empty, unknown type, and oversized (> 16 KiB) lines are rejected safely.
         ShellIpcCodec.TryParse("", out _).Should().BeFalse();
         ShellIpcCodec.TryParse("{not-valid-json", out _).Should().BeFalse();
@@ -87,6 +92,13 @@ public sealed class IpcAndWatchdogTests : IDisposable
 
         var receivedLogin = new TaskCompletionSource<LoginRequestIpcPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
         var receivedLogout = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receivedCall = new TaskCompletionSource<CallOperatorIpcPayload>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clientConnectedFired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.ClientConnected += _ =>
+        {
+            clientConnectedFired.TrySetResult();
+            return Task.CompletedTask;
+        };
         server.LoginRequested += (payload, _) =>
         {
             receivedLogin.TrySetResult(payload);
@@ -95,6 +107,11 @@ public sealed class IpcAndWatchdogTests : IDisposable
         server.LogoutRequested += _ =>
         {
             receivedLogout.TrySetResult();
+            return Task.CompletedTask;
+        };
+        server.CallOperatorRequested += (payload, _) =>
+        {
+            receivedCall.TrySetResult(payload);
             return Task.CompletedTask;
         };
 
@@ -126,13 +143,17 @@ public sealed class IpcAndWatchdogTests : IDisposable
         ShellIpcCodec.TryParse(line3!, out var m3).Should().BeTrue();
         m3!.DeserializePayload<ShowMessageIpcPayload>()!.Text.Should().Be("Pesan tes");
 
-        // Shell -> Server messages: malformed line first (must NOT crash server!), then LoginRequest & LogoutRequest.
+        // Shell -> Server messages: malformed line first (must NOT crash server!), then LoginRequest, CallOperator & LogoutRequest.
+        await clientConnectedFired.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await writer.WriteLineAsync("{broken-json");
         await writer.WriteLineAsync(ShellIpcCodec.SerializeLoginRequest(new LoginRequestIpcPayload("rudi", "1234")));
+        await writer.WriteLineAsync(ShellIpcCodec.SerializeCallOperator(new CallOperatorIpcPayload("Tolong cek mouse")));
         await writer.WriteLineAsync(ShellIpcCodec.SerializeLogoutRequest());
 
         var login = await receivedLogin.Task.WaitAsync(TimeSpan.FromSeconds(5));
         login.Username.Should().Be("rudi");
+        var call = await receivedCall.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        call.Message.Should().Be("Tolong cek mouse");
         await receivedLogout.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await cts.CancelAsync();
@@ -278,6 +299,9 @@ public sealed class IpcAndWatchdogTests : IDisposable
             Task.FromResult(true);
 
         public Task SendLogoutRequestAsync(LogoutRequest request, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task SendChatMessageAsync(ChatMessage message, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
     }
 }

@@ -17,6 +17,8 @@ public interface IServerEventSender
     Task<bool> SendLoginRequestAsync(LoginRequest request, CancellationToken cancellationToken = default);
 
     Task SendLogoutRequestAsync(LogoutRequest request, CancellationToken cancellationToken = default);
+
+    Task SendChatMessageAsync(ChatMessage message, CancellationToken cancellationToken = default);
 }
 
 public sealed partial class ServerConnection : ICommandAckSender, IServerEventSender, IDisposable
@@ -259,6 +261,35 @@ public sealed partial class ServerConnection : ICommandAckSender, IServerEventSe
         await eventQueue
             .EnqueueAsync(
                 QueuedEvent.Create(QueuedEventKind.LogoutRequest, request, serverClock.MonotonicUptimeMs),
+                CancellationToken.None)
+            .ConfigureAwait(false);
+    }
+
+    public async Task SendChatMessageAsync(ChatMessage message, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var transport = activeTransport;
+        if (transport is not null && transport.IsConnected)
+        {
+            try
+            {
+                await transport.InvokeChatMessageAsync(message, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (HubException ex)
+            {
+                LogHubRejectedMessage(logger, nameof(IClientHub.ChatMessage), ex.Message);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogSendTransientFailure(logger, nameof(IClientHub.ChatMessage), ex);
+            }
+        }
+
+        await eventQueue
+            .EnqueueAsync(
+                QueuedEvent.Create(QueuedEventKind.ChatMessage, message, serverClock.MonotonicUptimeMs),
                 CancellationToken.None)
             .ConfigureAwait(false);
     }

@@ -12,6 +12,7 @@ public static class ShellIpcMessageTypes
     public const string ShowMessage = "ShowMessage";
     public const string LoginRequest = "LoginRequest";
     public const string LogoutRequest = "LogoutRequest";
+    public const string CallOperator = "CallOperator";
 
     private static readonly HashSet<string> KnownTypes = new(StringComparer.Ordinal)
     {
@@ -20,6 +21,7 @@ public static class ShellIpcMessageTypes
         ShowMessage,
         LoginRequest,
         LogoutRequest,
+        CallOperator,
     };
 
     public static bool IsKnown(string? type) =>
@@ -55,6 +57,8 @@ public sealed record LoginRequestIpcPayload(string Username, string Pin)
 
 public sealed record LogoutRequestIpcPayload;
 
+public sealed record CallOperatorIpcPayload(string? Message = null);
+
 public static class ShellIpcCodec
 {
     public const int MaxLineBytes = 16_384;
@@ -81,6 +85,9 @@ public static class ShellIpcCodec
 
     public static string SerializeLogoutRequest() =>
         Serialize(ShellIpcMessageTypes.LogoutRequest, new LogoutRequestIpcPayload());
+
+    public static string SerializeCallOperator(CallOperatorIpcPayload payload) =>
+        Serialize(ShellIpcMessageTypes.CallOperator, payload);
 
     public static string Serialize<TPayload>(string type, TPayload payload)
     {

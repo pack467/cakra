@@ -14,9 +14,13 @@ public interface IShellIpcServer : IShellNotificationSink
 {
     bool HasConnectedClient { get; }
 
+    event Func<CancellationToken, Task>? ClientConnected;
+
     event Func<LoginRequestIpcPayload, CancellationToken, Task>? LoginRequested;
 
     event Func<CancellationToken, Task>? LogoutRequested;
+
+    event Func<CallOperatorIpcPayload, CancellationToken, Task>? CallOperatorRequested;
 
     Task RunAsync(CancellationToken stoppingToken);
 
@@ -52,9 +56,13 @@ public sealed partial class NamedPipeShellIpcServer : IShellIpcServer, IDisposab
 
     public bool HasConnectedClient => hasConnectedClient;
 
+    public event Func<CancellationToken, Task>? ClientConnected;
+
     public event Func<LoginRequestIpcPayload, CancellationToken, Task>? LoginRequested;
 
     public event Func<CancellationToken, Task>? LogoutRequested;
+
+    public event Func<CallOperatorIpcPayload, CancellationToken, Task>? CallOperatorRequested;
 
     public async Task RunAsync(CancellationToken stoppingToken)
     {
@@ -138,6 +146,18 @@ public sealed partial class NamedPipeShellIpcServer : IShellIpcServer, IDisposab
             writeGate.Release();
         }
 
+        if (ClientConnected is not null)
+        {
+            try
+            {
+                await ClientConnected(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogIncomingDispatchError(logger, "ClientConnected", ex);
+            }
+        }
+
         while (pipe.IsConnected && !stoppingToken.IsCancellationRequested)
         {
             var line = await ReadBoundedLineAsync(reader, stoppingToken).ConfigureAwait(false);
@@ -178,6 +198,15 @@ public sealed partial class NamedPipeShellIpcServer : IShellIpcServer, IDisposab
                     if (LogoutRequested is not null)
                     {
                         await LogoutRequested(stoppingToken).ConfigureAwait(false);
+                    }
+
+                    break;
+
+                case ShellIpcMessageTypes.CallOperator:
+                    if (CallOperatorRequested is not null)
+                    {
+                        var call = envelope.DeserializePayload<CallOperatorIpcPayload>() ?? new CallOperatorIpcPayload();
+                        await CallOperatorRequested(call, stoppingToken).ConfigureAwait(false);
                     }
 
                     break;

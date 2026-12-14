@@ -6,6 +6,19 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
     <ProjectReference Include="../Shared/Shared.csproj" />
   </ItemGroup>
+  <Target Name="CopyWebDistToOutput" AfterTargets="Build" Condition="Exists('../Web/dist/index.html')">
+    <ItemGroup>
+      <_ShellWebDistFiles Include="../Web/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ShellWebDistFiles)" DestinationFiles="@(_ShellWebDistFiles->'$(OutDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyWebDistToPublish" AfterTargets="Publish" Condition="Exists('../Web/dist/index.html')">
+    <ItemGroup>
+      <_ShellWebDistPublishFiles Include="../Web/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ShellWebDistPublishFiles)" DestinationFiles="@(_ShellWebDistPublishFiles->'$(PublishDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

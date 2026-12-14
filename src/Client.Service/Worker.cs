@@ -60,8 +60,10 @@ internal sealed partial class Worker : BackgroundService
         LogServiceStarting(logger, configStore.DataDirectory);
 
         stateMachine.StateChanged += OnStateChanged;
+        shellIpc.ClientConnected += OnShellClientConnectedAsync;
         shellIpc.LoginRequested += OnShellLoginRequestedAsync;
         shellIpc.LogoutRequested += OnShellLogoutRequestedAsync;
+        shellIpc.CallOperatorRequested += OnShellCallOperatorRequestedAsync;
 
         try
         {
@@ -86,8 +88,10 @@ internal sealed partial class Worker : BackgroundService
         finally
         {
             stateMachine.StateChanged -= OnStateChanged;
+            shellIpc.ClientConnected -= OnShellClientConnectedAsync;
             shellIpc.LoginRequested -= OnShellLoginRequestedAsync;
             shellIpc.LogoutRequested -= OnShellLogoutRequestedAsync;
+            shellIpc.CallOperatorRequested -= OnShellCallOperatorRequestedAsync;
         }
     }
 
@@ -108,6 +112,13 @@ internal sealed partial class Worker : BackgroundService
         });
     }
 
+    private Task OnShellClientConnectedAsync(CancellationToken cancellationToken) =>
+        shellIpc.SendStateChangedAsync(
+            stateMachine.CurrentState,
+            previousState: null,
+            reason: "shell_connected",
+            cancellationToken);
+
     private async Task OnShellLoginRequestedAsync(LoginRequestIpcPayload payload, CancellationToken cancellationToken) =>
         _ = await serverConnection
             .SendLoginRequestAsync(new LoginRequest(payload.Username, payload.Pin), cancellationToken)
@@ -115,6 +126,14 @@ internal sealed partial class Worker : BackgroundService
 
     private Task OnShellLogoutRequestedAsync(CancellationToken cancellationToken) =>
         serverConnection.SendLogoutRequestAsync(new LogoutRequest(), cancellationToken);
+
+    private Task OnShellCallOperatorRequestedAsync(CallOperatorIpcPayload payload, CancellationToken cancellationToken)
+    {
+        var text = string.IsNullOrWhiteSpace(payload.Message)
+            ? "Operator dipanggil oleh pelanggan."
+            : payload.Message.Trim();
+        return serverConnection.SendChatMessageAsync(new ChatMessage(text), cancellationToken);
+    }
 
     [LoggerMessage(EventId = 9100, Level = LogLevel.Information, Message = "Cakra Client.Service starting (DataDirectory={DataDirectory}).")]
     private static partial void LogServiceStarting(ILogger logger, string dataDirectory);
