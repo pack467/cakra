@@ -186,10 +186,29 @@ public sealed class QueueAndCommandExecutorTests : IDisposable
         await WaitUntilAsync(() => power.Calls.Count == 1);
         power.Calls.Should().Equal("Restart");
 
-        // 5. SessionStart / SessionExtended / PolicyUpdate / Unsupported commands.
+        // 5. SessionStart / SessionExtended / SessionEnd / PolicyUpdate / Shutdown / DryRunPowerController / Unsupported commands.
         var sessionInfo = new SessionInfo(Guid.CreateVersion7(), clock.GetUtcNow(), 3600, 15000, "Budi");
         (await executor.ExecuteAsync(new SessionStart(Guid.CreateVersion7(), clock.GetUtcNow(), sessionInfo))).Success.Should().BeTrue();
         shellSink.TimerUpdates.Should().ContainSingle(t => t.RemainingSeconds == 3600 && t.BalanceRupiah == 15000 && t.MemberName == "Budi");
+
+        sm.TryTransition(ClientSessionState.Expiring, "low");
+        var extInfo = new SessionInfo(sessionInfo.SessionId, clock.GetUtcNow(), 7200, 30000, "Budi");
+        (await executor.ExecuteAsync(new SessionExtended(Guid.CreateVersion7(), clock.GetUtcNow(), extInfo))).Success.Should().BeTrue();
+        sm.CurrentState.Should().Be(ClientSessionState.Active);
+
+        (await executor.ExecuteAsync(new SessionEnd(Guid.CreateVersion7(), clock.GetUtcNow(), sessionInfo.SessionId))).Success.Should().BeTrue();
+        sm.CurrentState.Should().Be(ClientSessionState.Locked);
+
+        var shutdownAck = await executor.ExecuteAsync(new Shutdown(Guid.CreateVersion7(), clock.GetUtcNow(), DelaySeconds: 12));
+        shutdownAck.Success.Should().BeTrue();
+        clock.Advance(TimeSpan.FromSeconds(12));
+        await WaitUntilAsync(() => power.Calls.Count == 2);
+        power.Calls[1].Should().Be("Shutdown");
+
+        // DryRunPowerController logs cleanly without invoking OS shutdown/restart.
+        var dryRun = new DryRunPowerController(NullLogger<DryRunPowerController>.Instance);
+        await dryRun.ShutdownAsync("test-shutdown");
+        await dryRun.RestartAsync("test-restart");
 
         using var policyDoc = JsonDocument.Parse("""{"offlinePolicy":"LockImmediately","offlineGraceMinutes":5}""");
         (await executor.ExecuteAsync(new PolicyUpdate(Guid.CreateVersion7(), clock.GetUtcNow(), 1, policyDoc.RootElement))).Success.Should().BeTrue();

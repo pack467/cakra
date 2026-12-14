@@ -145,6 +145,12 @@ public sealed class PairingAndSecurityTests : IDisposable
             targetHost: "192.168.1.2",
             allowUnpinnedLocalhostCertificate: true,
             NullLogger.Instance).Should().BeFalse();
+
+        // ValidateForPairing: trusted CA accepted, pre-configured pin enforced, unpinned localhost accepted only with dev flag.
+        ServerCertificatePinning.ValidateForPairing(cert, SslPolicyErrors.None, null, "server.lan", false, NullLogger.Instance).Should().BeTrue();
+        ServerCertificatePinning.ValidateForPairing(cert, SslPolicyErrors.RemoteCertificateChainErrors, sha256Thumbprint, "server.lan", false, NullLogger.Instance).Should().BeTrue();
+        ServerCertificatePinning.ValidateForPairing(cert, SslPolicyErrors.RemoteCertificateChainErrors, null, "localhost", true, NullLogger.Instance).Should().BeTrue();
+        ServerCertificatePinning.ValidateForPairing(cert, SslPolicyErrors.RemoteCertificateChainErrors, null, "localhost", false, NullLogger.Instance).Should().BeFalse();
     }
 
     [Fact]

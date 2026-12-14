@@ -157,6 +157,31 @@ public sealed class ServerConnectionTests : IDisposable
         await WaitUntilAsync(() => queue.Count == 0 && transport.TamperEvents.Count == 2);
         sm.CurrentState.Should().Be(ClientSessionState.Active);
 
+        // Exercise TrySendAckAsync, SendLogoutRequestAsync, and queued flush for all event kinds.
+        (await conn.TrySendAckAsync(new CommandAck(Guid.CreateVersion7(), true), cts.Token)).Should().BeTrue();
+        await conn.SendLogoutRequestAsync(new LogoutRequest(), cts.Token);
+
+        // Simulate unexpected Closed -> offline queuing of Ack, Logout, Chat, Print -> reconnect flushes all!
+        await transport.SimulateClosedAsync();
+        (await conn.TrySendAckAsync(new CommandAck(Guid.CreateVersion7(), true), cts.Token)).Should().BeFalse();
+        await conn.SendLogoutRequestAsync(new LogoutRequest(), cts.Token);
+        await queue.EnqueueAsync(QueuedEvent.Create(QueuedEventKind.ChatMessage, new ChatMessage("hi"), 1));
+        await queue.EnqueueAsync(QueuedEvent.Create(QueuedEventKind.PrintEvent, new PrintEvent(2, "HP", "doc.pdf"), 2));
+        queue.Count.Should().Be(3);
+
+        // Next 5s tick detects Closed and reconnects automatically, flushing all 3 queued items!
+        clock.Advance(TimeSpan.FromSeconds(ProtocolConstants.HeartbeatIntervalSeconds));
+        await WaitUntilAsync(() => queue.Count == 0);
+        transport.LogoutCount.Should().BeGreaterThanOrEqualTo(2);
+        transport.ChatCount.Should().Be(1);
+        transport.PrintCount.Should().Be(1);
+
+        // Verify HubException during SendTamperEventAsync / TrySendAckAsync / SendLogoutRequestAsync is swallowed safely.
+        transport.ThrowHubExceptionOnAll = true;
+        (await conn.TrySendAckAsync(new CommandAck(Guid.CreateVersion7(), true), cts.Token)).Should().BeTrue();
+        await conn.SendTamperEventAsync(new TamperEvent("Test", "detail"), cts.Token);
+        await conn.SendLogoutRequestAsync(new LogoutRequest(), cts.Token);
+
         await cts.CancelAsync();
         await runTask;
     }
@@ -185,11 +210,15 @@ public sealed class ServerConnectionTests : IDisposable
         public int StartAttempts { get; private set; }
         public bool IsConnected { get; private set; }
         public bool ThrowHubExceptionOnLogin { get; set; }
+        public bool ThrowHubExceptionOnAll { get; set; }
 
         public List<Hello> HelloMessages { get; } = [];
         public List<Heartbeat> Heartbeats { get; } = [];
         public List<TamperEvent> TamperEvents { get; } = [];
         public List<CommandAck> Acks { get; } = [];
+        public int LogoutCount { get; private set; }
+        public int ChatCount { get; private set; }
+        public int PrintCount { get; private set; }
 
         public event Func<Exception?, Task>? Reconnecting;
         public event Func<string?, Task>? Reconnected;
@@ -231,19 +260,29 @@ public sealed class ServerConnectionTests : IDisposable
 
         public Task InvokeCommandAckAsync(CommandAck ack, CancellationToken cancellationToken)
         {
+            if (ThrowHubExceptionOnAll)
+            {
+                throw new HubException("Rejected ack");
+            }
+
             Acks.Add(ack);
             return Task.CompletedTask;
         }
 
         public Task InvokeTamperEventAsync(TamperEvent message, CancellationToken cancellationToken)
         {
+            if (ThrowHubExceptionOnAll)
+            {
+                throw new HubException("Rejected tamper");
+            }
+
             TamperEvents.Add(message);
             return Task.CompletedTask;
         }
 
         public Task InvokeLoginRequestAsync(LoginRequest message, CancellationToken cancellationToken)
         {
-            if (ThrowHubExceptionOnLogin)
+            if (ThrowHubExceptionOnLogin || ThrowHubExceptionOnAll)
             {
                 throw new HubException("Client member login is not enabled until Stage 11.");
             }
@@ -251,11 +290,28 @@ public sealed class ServerConnectionTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task InvokeLogoutRequestAsync(LogoutRequest message, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task InvokeLogoutRequestAsync(LogoutRequest message, CancellationToken cancellationToken)
+        {
+            if (ThrowHubExceptionOnAll)
+            {
+                throw new HubException("Client member logout is not enabled until Stage 11.");
+            }
 
-        public Task InvokeChatMessageAsync(ChatMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
+            LogoutCount++;
+            return Task.CompletedTask;
+        }
 
-        public Task InvokePrintEventAsync(PrintEvent message, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task InvokeChatMessageAsync(ChatMessage message, CancellationToken cancellationToken)
+        {
+            ChatCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task InvokePrintEventAsync(PrintEvent message, CancellationToken cancellationToken)
+        {
+            PrintCount++;
+            return Task.CompletedTask;
+        }
 
         public async Task SimulateIncomingCommandAsync(ServerCommand command)
         {
