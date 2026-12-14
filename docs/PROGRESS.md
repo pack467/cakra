@@ -189,3 +189,31 @@ Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Pemeriksa
   - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2) dan dukungan `Client.Updater`.
 
 Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Seluruh 361 tes .NET lulus (0 gagal, 0 dilewati), termasuk 53/53 `Client.Service.Tests` (termasuk tes Named Pipe Windows nyata); filter `Category!=Postgres` (356/356) dan `Category=Postgres` (5/5) lulus. Coverlet mencatat `SessionStateMachine` 100,00% line & 100,00% branch (`SessionStateMachine.cs` & `LoggerMessage.g.cs`), logika inti `Client.Service` 87,70% (`1.754/2.000` baris, total seluruh proyek termasuk adapter Win32 57,50%), `Server.Pricing` tetap 97,06%, modul `Auth` tetap 87,48%, dan modul `Devices` tetap 86,86%. Di `src/Web`, `npm run lint`, `npm test` (14/14), dan `npm run build` lulus. Uji jalan lokal end-to-end 8 langkah nyata (`Server.Api` + `Client.Service` console + pinning SHA-256 dev cert + DPAPI `device.secret` + `lock`/`unlock`/`restart` dry-run + server bounce reconnect & flush `EventQueue` + restart klien dengan strict pinning tanpa re-pair) lulus seluruhnya.
+
+## [10] `Client.Shell` (Lock Screen & Overlay WPF + WebView2) — RENCANA (14 Desember 2026)
+
+- **Keputusan arsitektur:**
+  - `Client.Shell` (`net10.0-windows`, WPF) hanya mereferensikan `Shared` (tidak mereferensikan `Client.Service` maupun `Server.*`) dan tidak pernah memanggil `Server.Api` secara langsung.
+  - Bundel lokal hasil `src/Web/dist` disalin ke `wwwroot` output `Client.Shell` lewat target MSBuild kondisional (`Condition="Exists('../Web/dist/index.html')"`) dan disajikan ke WebView2 melalui `CoreWebView2.SetVirtualHostNameToFolderMapping("shell.cakra.local", ...)` agar rute `/client/lock` dan `/client/overlay` berjalan 100% offline.
+  - Rute `/client/*` di `src/Web/src/AppRoutes.tsx` ditempatkan di luar `<AuthProvider>` agar tidak memicu permintaan jaringan ke `/api/*`.
+  - Penambahan pesan IPC kompatibel ke belakang `CallOperator` pada `Client.Service/Ipc` (`NamedPipeShellIpcServer` + `ServerConnection.SendChatMessageAsync`) dan push state awal saat Shell baru terhubung ke pipe (`ClientConnected`), tanpa mengubah kontrak `Shared`.
+  - Pengaman mesin dev: flag `--dev` (`Shell:DevMode=true`, default `false` di Production) mengaktifkan pintasan keluar darurat `Ctrl+Shift+Alt+Q` serta `--windowed` opsional; tanpa `--dev`, `Alt+F4` maupun `Ctrl+Shift+Alt+Q` diblokir saat terkunci.
+- **Struktur `src/Client.Shell/`:**
+  - `Configuration/`: `ShellOptions`, `ThemeCacheStore`
+  - `Ipc/`: `ShellPipeMessages` (codec kompatibel `Client.Service/Ipc`), `ShellPipeClient` (auto-reconnect `0.5s, 1s, 2s, 5s` via `TimeProvider`, fail-closed saat putus)
+  - `Bridge/`: `WebBridgeMessages` (`HostToWebMessage` / `WebToHostMessage`), `WebMessageBridge` (sinkronisasi snapshot/timer/pesan + deteksi peringatan 10 menit & 1 menit sekali per ambang)
+  - `Coordination/`: `ScreenBounds` (`IScreenProvider`), `IShellWindowManager`, `ShellSessionCoordinator` (pemetaan state -> Lock + Curtain multi-monitor vs Overlay, blokir `Alt+F4`, fokus ulang ber-throttle `TimeProvider`, validasi `DevMode`)
+  - `Windows/`: `Win32ScreenProvider`, `WebViewHostHelper`, `LockWindow.xaml(.cs)`, `CurtainWindow.xaml(.cs)`, `OverlayWindow.xaml(.cs)`, `WpfShellWindowManager`
+  - Root: `App.xaml(.cs)` (single-instance `Mutex`, parsing CLI, logging terstruktur)
+- **Skema pesan `postMessage` WPF <-> WebView2:**
+  - WPF → Web: `HostSnapshot`, `TimerUpdated`, `OperatorMessage`, `LoginFeedback`, `AlertWarning` (600s & 60s)
+  - Web → WPF: `WebReady`, `SubmitLogin`, `RequestLogout`, `CallOperator`, `SetOverlayCollapsed`, `ChangeLanguage`
+- **Paket baru (publisher resmi Microsoft, stabil >2 minggu, di `Directory.Packages.props`):**
+  - `Microsoft.Web.WebView2` `1.0.4370.26` (Microsoft, terbit 21 November 2026) untuk kontrol WebView2 di `Client.Shell`.
+  - Memakai ulang `Microsoft.Extensions.TimeProvider.Testing` `10.11.1` & `coverlet.collector` `10.1.1` pada `tests/Client.Shell.Tests`. Tidak ada paket npm baru.
+- **Urutan sub-tugas:**
+  1. Tambah `CallOperator` & push state awal saat connect di `Client.Service/Ipc` + tes unit; tambah `Microsoft.Web.WebView2` `1.0.4370.26` & target MSBuild `wwwroot` di `Client.Shell.csproj`.
+  2. Bangun `ShellOptions`, `ThemeCacheStore`, `ShellPipeMessages`, `ShellPipeClient` (reconnect otomatis + round-trip Named Pipe Windows), `WebBridgeMessages`, & `WebMessageBridge` (peringatan 10m/1m) + tes unit.
+  3. Bangun `ShellSessionCoordinator` (multi-monitor, blokir `Alt+F4`, fokus ulang, pengaman `DevMode`) + jendela WPF nyata (`LockWindow`, `CurtainWindow`, `OverlayWindow`, `Win32ScreenProvider`, `WpfShellWindowManager`, `App.xaml.cs` single-instance `Mutex`) + tes unit headless.
+  4. Bangun UI React `/client/lock` & `/client/overlay` + `shell-bridge.ts` + i18n `id`/`en` + tes Vitest.
+  5. Verifikasi penuh (build Debug/Release, semua tes & filter CI, cakupan Coverlet, Web lint/test/build, uji jalan lokal end-to-end `Server.Api` + `Client.Service` + `Client.Shell --dev --windowed`, pembaruan dokumen, push & cek CI).
