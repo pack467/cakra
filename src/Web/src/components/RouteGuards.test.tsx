@@ -17,6 +17,7 @@ function renderAt(
   vi.spyOn(api, 'listUsers').mockResolvedValue(user ? [user] : [])
   vi.spyOn(api, 'listDevices').mockResolvedValue([])
   vi.spyOn(api, 'listDeviceGroups').mockResolvedValue([])
+  vi.spyOn(api, 'listSessions').mockResolvedValue([])
   vi.spyOn(api, 'listPairingTokens').mockResolvedValue([])
   vi.spyOn(api, 'listPricingProfiles').mockResolvedValue([])
   vi.spyOn(api, 'listPolicies').mockResolvedValue([])
@@ -97,7 +98,7 @@ describe('Route guards and role-based UI', () => {
 
     renderAt('/', readyInfo, operatorUser)
 
-    expect(await screen.findByRole('heading', { name: /beranda/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /monitor pc realtime/i })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /pengguna/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^pc$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /grup pc/i })).not.toBeInTheDocument()
