@@ -154,42 +154,38 @@ Build .NET Debug dan Release lulus tanpa warning. Seluruh 286 tes .NET lulus (0 
 
 Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Pemeriksaan `has-pending-model-changes` untuk SQLite dan PostgreSQL bersih. Seluruh 317 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (312/312) dan `Category=Postgres` (5/5: 1 `Server.Data.Tests` + 4 `Server.Api.Tests`) lulus. Coverlet mencatat cakupan baris `Server.Pricing` 97,06%, `Server.Api` total 84,00%, modul `Auth` 87,48%, modul `Devices` 86,86%, dan modul `Sessions` 94,29%. Di `src/Web`, `npm run lint`, `npm test` (14/14), dan `npm run build` lulus. Uji jalan lokal nyata pada `https://localhost:5443` dengan klien SignalR nyata + `curl` untuk `POST /api/devices/{id}/commands/lock` berhasil (`HTTP 200`, `status: "Acked"`, `attempts: 1`, server-to-ack 127 ms, waktu total curl 448 ms < 500 ms).
 
-## [09] `Client.Service` (Koneksi, State Machine, Antrean Offline) — RENCANA (14 Desember 2026)
+## [09] `Client.Service` (Koneksi, State Machine, Antrean Offline) — SELESAI (14 Desember 2026)
 
-- **Keputusan arsitektur:**
-  - `Client.Service` hanya mereferensikan `Shared` (tidak ada referensi ke `Server.*`) dan kontrak `Shared` tidak diubah.
-  - Seluruh waktu & timer (`Heartbeat` 5 detik, backoff reconnect `0,2,5,10,30,30...`, grace offline N menit, jeda shutdown/restart minimal 10 detik, watchdog Shell ≤ 3 detik) berbasis `TimeProvider` yang disuntikkan; jam sesi memakai `IServerClock` (`offset server + jam monotonik TimeProvider.GetTimestamp()`), tanpa `DateTime.Now`/`DateTimeOffset.UtcNow`.
-  - `SessionStateMachine` dibuat secara eksplisit (tabel transisi murni tanpa paket non-Microsoft) dengan target cakupan 100% line & branch.
-  - Mode `Client:PowerDryRun=true` aktif secara default pada lingkungan `Development` agar uji jalan tidak mematikan/me-restart mesin dev.
-- **Struktur folder `src/Client.Service/`:**
-  - `Configuration/`: `ClientOptions`, `ClientConfigFile`, `ClientConfigStore`
-  - `Security/`: `ISecretProtector`, `IFileAclSetter`, `IMachineInfoProvider`, `MachineIdentityProvider`, `ServerCertificatePinning`
-  - `Pairing/`: `IPairingClient`, `HttpPairingClient`, `PairingCoordinator`
-  - `Time/`: `IServerClock`, `MonotonicServerClock`
-  - `State/`: `SessionStateMachine`, `OfflinePolicyMode`, `OfflinePolicyController`
-  - `Queue/`: `QueuedEvent`, `IEventQueue`, `PersistentEventQueue`
-  - `Commands/`: `PowerCommandValidator`, `CommandDeduplicationStore`, `IPowerController`, `ICommandExecutor`, `CommandExecutor`
-  - `Connection/`: `ReconnectBackoffPolicy`, `IServerConnection`, `ServerConnection`
-  - `Ipc/`: `ShellIpcMessages`, `IShellIpcServer`, `NamedPipeShellIpcServer`
-  - `Shell/`: `IShellLauncher`, `IShellProcessHandle`, `ShellWatchdog`
-  - `Windows/`: `NativeMethods.txt` (`CsWin32`), `WindowsDpapiSecretProtector`, `WindowsFileAclSetter`, `WindowsMachineInfoProvider`, `WindowsPowerController`, `WindowsShellLauncher`
-  - Root: `Program.cs` (`UseWindowsService`), `Worker.cs`
-- **Daftar interface abstraksi Windows:** `ISecretProtector` (DPAPI `LocalMachine`), `IFileAclSetter` (ACL `SYSTEM` + `Administrators`), `IMachineInfoProvider` (`MachineGuid` registry + MAC fisik utama), `IPowerController` (shutdown/restart + mode dry-run), `IShellLauncher` & `IShellProcessHandle` (`WTSGetActiveConsoleSessionId` + `WTSQueryUserToken` + `CreateProcessAsUser`), serta `IShellIpcServer` (Named Pipe + `PipeSecurity`).
-- **Format file di `%ProgramData%\Billing` (dapat diganti via `Client:DataDirectory`):**
-  - `client.json`: JSON konfigurasi non-rahasia (`serverUrl`, `deviceId`, `serverCertThumbprint`, `offlinePolicy`, `offlineGraceMinutes`, serta `pairingToken` sementara yang langsung dihapus setelah pairing sukses).
-  - `device.secret`: byte terenkripsi DPAPI `LocalMachine` (ACL hanya `SYSTEM` dan `Administrators`), tidak pernah dicatat di log atau `client.json`.
-  - `queue/events.jsonl`: antrean event JSON Lines persisten tahan crash (penulisan flush-to-disk, pemotongan/kompaksi atomik via file sementara, toleran baris terakhir rusak, batas 10.000 entri FIFO).
-  - `command-cache.json`: cache persisten 200 `CommandId` + `CommandAck` terakhir untuk idempotensi lintas restart.
-- **Protokol Named Pipe (`Billing.Shell`):** JSON per baris (UTF-8, batas 16 KiB/baris, ACL `SYSTEM` + grup user kiosk dengan fallback user interaktif dev bila grup belum ada):
-  - Service -> Shell: `StateChanged`, `TimerUpdate` (`remainingSeconds`, `balanceRupiah` `long`, `memberName`), `ShowMessage`
-  - Shell -> Service: `LoginRequest`, `LogoutRequest`
-- **Paket NuGet (publisher resmi Microsoft, stabil >2 minggu, di `Directory.Packages.props`):**
-  - Sudah ada di repo: `Microsoft.AspNetCore.SignalR.Client` `10.0.15` (2026-11-10), `Microsoft.Extensions.Hosting.WindowsServices` `10.0.15` (2026-11-10), `Microsoft.Extensions.TimeProvider.Testing` `10.11.1`.
-  - Tambahan baru: `Microsoft.Windows.CsWin32` `0.3.371` (Microsoft, 2026-11-10) untuk P/Invoke WTS/`CreateProcessAsUser`/shutdown dan `System.Security.Cryptography.ProtectedData` `10.0.15` (Microsoft, 2026-11-10) untuk DPAPI `LocalMachine`.
-- **Urutan sub-tugas:**
-  1. Paket NuGet, `ClientOptions`/`ClientConfigStore`, `MachineIdentityProvider`, `ServerCertificatePinning`, `PairingClient`/`PairingCoordinator`, + tes unit.
-  2. `SessionStateMachine` (cakupan 100% line & branch), `MonotonicServerClock`, `OfflinePolicyController`, + tes unit.
-  3. `PersistentEventQueue`, `CommandDeduplicationStore`, `CommandExecutor` (validasi power, jeda 10s, dry-run, 200 cache idempotensi), + tes unit.
-  4. `ReconnectBackoffPolicy` & `ServerConnection` (SignalR, cert pinning, `Hello`, `Heartbeat` 5s, flush antrean, penanganan `HubException`), + tes unit.
-  5. `NamedPipeShellIpcServer`, `ShellWatchdog`, adapter Windows (`CsWin32`), integrasi `Worker`/`Program`, + tes unit & round-trip named pipe Windows.
-  6. Verifikasi penuh (build Debug/Release, seluruh tes & filter CI, cakupan Coverlet, uji Web, uji jalan lokal end-to-end dengan `Server.Api`, pembaruan dokumen, push & cek CI).
+- **Dibuat:**
+  - **Host & Konfigurasi (`Configuration/`):** `ClientOptions`, `ClientConfigFile`, dan `ClientConfigStore` (penulisan atomik via file sementara di `%ProgramData%\Billing\client.json`, dapat diganti via `Client:DataDirectory`), dukungan shortcut argumen/env installer `SERVER` dan `TOKEN`, normalisasi URL server (`192.168.1.2` -> `https://192.168.1.2:5443`), penyimpanan `deviceSecret` terpisah pada `device.secret` terenkripsi DPAPI `LocalMachine` + pembatasan ACL, penghapusan otomatis `pairingToken` setelah pairing sukses, serta `AddWindowsService(ServiceName = "CakraClientService")` yang tetap dapat berjalan sebagai console dev (`Program.cs` & `Worker.cs`).
+  - **Keamanan, Fingerprint, & Pairing (`Security/`, `Pairing/`):** `MachineIdentityProvider` (`SHA-256` dari `MachineGuid` + MAC fisik utama ternormalisasi `AA:BB:CC:DD:EE:FF`, mengabaikan adapter loopback/tunnel/virtual), `ServerCertificatePinning` (pinning SHA-256 constant-time pada HTTP & WebSocket, fail-closed bila thumbprint kosong kecuali `Client:AllowUnpinnedLocalhostCertificate=true` khusus `localhost`/loopback dengan warning log), `HttpPairingClient`, dan `PairingCoordinator` (retry/backoff berbasis `TimeProvider` untuk `401`/`409`/`429`/jaringan tanpa crash loop; melewati pairing bila kredensial lokal sudah tersimpan).
+  - **State Machine, Jam Monotonik, & Kebijakan Offline (`State/`, `Time/`):**
+    - `SessionStateMachine`: implementasi eksplisit (tabel transisi murni tanpa paket non-Microsoft) menggunakan `Shared.ClientSessionState` (`Booting->Locked->Authenticating->Active->Paused/Expiring->Closing->Locked`, `*->Offline` dengan pemulihan ke state sebelumnya, `*->Maintenance`), mengabaikan & mencatat transisi ilegal tanpa exception, cakupan tes **100,00% line dan 100,00% branch**.
+    - `MonotonicServerClock` (`IServerClock`): `offset = ServerTimeUtc − jam monotonik` berbasis `TimeProvider.GetTimestamp()` dengan kompensasi setengah RTT dan smoothing EWMA (snap bila lonjakan >= 2 detik), 100% kebal terhadap perubahan jam Windows.
+    - `OfflinePolicyController`: `GraceThenLock` (default 10 menit berbasis `TimeProvider.CreateTimer`, batal bila reconnect sebelum habis, tetap terkunci bila sudah kadaluarsa), `LockImmediately`, `ContinueAndReconcile`, serta dukungan override dinamis dari `PolicyUpdate` JSON (`offlinePolicy`, `offlineGraceMinutes`).
+  - **Antrean Offline & Eksekutor Perintah (`Queue/`, `Commands/`):**
+    - `PersistentEventQueue` (`IEventQueue`): antrean FIFO JSON Lines tahan crash di `<DataDirectory>/queue/events.jsonl` (flush-to-disk, kompaksi/pemotongan atomik via file sementara, toleran baris terakhir rusak, kapasitas maks 10.000 entri FIFO, flush hanya menghapus entri yang berhasil terkirim).
+    - `CommandDeduplicationStore`: cache persisten 200 `CommandId` + `CommandAck` terakhir (`command-cache.json`) dengan eviksi FIFO untuk idempotensi lintas restart.
+    - `CommandExecutor`: menangani seluruh 11 tipe `ServerCommand` (`Lock`, `Unlock`, `Message`, `Shutdown`/`Restart` dengan `PowerCommandValidator` `0..3600` detik + notifikasi Shell + jeda minimal 10 detik berbasis `TimeProvider` + `DryRunPowerController` default aktif di `Development`, `SessionStart`/`SessionExtended`/`SessionEnd`, `PolicyUpdate`, serta ack negatif aman `"not supported yet"` untuk `UpdateAvailable`/`RemoteSessionRequest`), dan otomatis memasukkan `CommandAck` ke `EventQueue` bila sedang offline.
+  - **Koneksi SignalR (`Connection/`):** `ReconnectBackoffPolicy` (`0, 2, 5, 10, 30, 30, ...` detik), `SignalRClientTransport`/`SignalRClientTransportFactory` (pinning sertifikat HTTP + WebSocket, header `Authorization: Device <deviceId>:<deviceSecret>`, seluruh 11 callback `IClientCallbacks`), dan `ServerConnection` (retry start awal, kirim `Hello` + `MacAddress`, flush `EventQueue`, `Heartbeat` tiap 5 detik, sinkronisasi `IServerClock`, recovery saat `Reconnected`/`Closed`, dan penanganan aman `HubException`).
+  - **IPC Named Pipe, Watchdog Shell, & Adapter Windows (`Ipc/`, `Shell/`, `Windows/`):**
+    - `ShellIpcCodec` & `NamedPipeShellIpcServer` (pipe `Billing.Shell`, batas 16 KiB/baris, penolakan JSON rusak tanpa crash, `PipeSecurity` mengizinkan `SYSTEM` + grup user kiosk dengan fallback user interaktif dev bila grup belum ada; pesan `StateChanged`, `TimerUpdate` dengan `balanceRupiah` `long`, `ShowMessage`, `LoginRequest`, `LogoutRequest`).
+    - `ShellWatchdog`: meluncurkan ulang Shell dalam `1 detik` (≤ 3 detik) saat mati mendadak + mengirim `TamperEvent("ShellKilled")` (atau masuk `EventQueue` saat offline), serta menonaktifkan diri secara aman tanpa crash loop bila binary Shell belum ada atau dijalankan di luar konteks `LocalSystem`.
+    - Adapter Windows terisolasi di `Windows/` (mematuhi `CA1416`): `WindowsDpapiSecretProtector`, `WindowsFileAclSetter`, `WindowsMachineInfoProvider`, `WindowsPowerController` (`CsWin32` `InitiateSystemShutdownEx`), dan `WindowsShellLauncher` (`CsWin32` `WTSGetActiveConsoleSessionId` + `WTSQueryUserToken` + `CreateProcessAsUser`).
+- **Paket baru (publisher resmi Microsoft, stabil >2 minggu, di `Directory.Packages.props`):**
+  - `Microsoft.Windows.CsWin32` `0.3.371` (Microsoft, terbit 10 November 2026, `PrivateAssets="all"`): source generator P/Invoke resmi untuk API WTS, `CreateProcessAsUser`, dan `InitiateSystemShutdownEx`.
+  - `System.Security.Cryptography.ProtectedData` `10.0.15` (Microsoft, terbit 10 November 2026): enkripsi DPAPI `DataProtectionScope.LocalMachine` untuk `device.secret`.
+  - Paket yang sudah ada di repo dipakai ulang di `Client.Service`: `Microsoft.AspNetCore.SignalR.Client` `10.0.15`, `Microsoft.Extensions.Hosting.WindowsServices` `10.0.15`, serta `Microsoft.Extensions.TimeProvider.Testing` `10.11.1` & `coverlet.collector` `10.1.1` di `Client.Service.Tests`. Kontrak `Shared` dan batas referensi antarproyek tidak diubah.
+- **Keputusan/asumsi:**
+  - `CommandExecutor` mengirim `CommandAck(Success=true)` segera setelah `Shutdown`/`Restart` lolos validasi, mengirim notifikasi ke Shell, dan menjadwalkan timer jeda minimal 10 detik (`TimeProvider`), sehingga timeout ack 10 detik di `Server.Api` `CommandDispatcher` tidak pernah terpicu.
+  - Pada console dev non-elevated, `WindowsFileAclSetter` menambahkan user aktif di samping `SYSTEM` & `Administrators` (disertai log warning) agar proses dev tetap dapat membaca ulang `device.secret` setelah restart; pada service `LocalSystem`/`Administrator` tetap ketat hanya `SYSTEM` & `Administrators`.
+  - `machineFingerprint` mengikuti rumus Prompt 09 (`SHA-256` dari `MachineGuid + MAC utama`). Catatan: untuk deteksi kloning disk image di `PairingEndpoints` (yang mencocokkan `MachineFingerprint` sama dengan `MAC` berbeda), Tahap 14/instalasi massal perlu menyelaraskan apakah fingerprint kloning mengecualikan MAC atau memakai kolom hardware ID terpisah.
+- **Cara menguji manual:** jalankan `Server.Api` (`Development`) dengan `Server:CertificateThumbprint` diisi SHA-256 dev cert localhost, buat Owner + 2FA + token pairing, jalankan `dotnet run --project src/Client.Service` dengan `Client:DataDirectory` sementara, `SERVER=https://localhost:5443`, `TOKEN=<kode>`, dan `Client:PowerDryRun=true`; kirim `lock`, `unlock`, `restart` via `curl`, uji matikan-hidupkan server untuk reconnect & flush `EventQueue`, lalu restart klien tanpa `TOKEN` dan `Client:AllowUnpinnedLocalhostCertificate=false`.
+- **Utang teknis / TODO:**
+  - **Tahap 10:** `Client.Shell` (WPF + WebView2) terhubung ke Named Pipe `Billing.Shell` untuk lock screen, form login, dan HUD timer.
+  - **Tahap 11:** penanganan kelas PC tanpa tarif (`Console`), aktivasi `LoginRequest`/`LogoutRequest` di `ClientHub`, dan kalkulasi sisa waktu/saldo di server.
+  - **Tahap 12:** UI grid PC realtime Web terhubung ke `/hubs/dashboard` + tombol perintah cepat.
+  - **Tahap 14:** CA internal otomatis, wizard `/setup` lengkap, installer MSI (`ClientSetup.msi` + `ServerSetup.msi`), serta peninjauan keselarasan `machineFingerprint` untuk deteksi kloning image.
+  - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2) dan dukungan `Client.Updater`.
+
+Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Seluruh 361 tes .NET lulus (0 gagal, 0 dilewati), termasuk 53/53 `Client.Service.Tests` (termasuk tes Named Pipe Windows nyata); filter `Category!=Postgres` (356/356) dan `Category=Postgres` (5/5) lulus. Coverlet mencatat `SessionStateMachine` 100,00% line & 100,00% branch (`SessionStateMachine.cs` & `LoggerMessage.g.cs`), logika inti `Client.Service` 87,70% (`1.754/2.000` baris, total seluruh proyek termasuk adapter Win32 57,50%), `Server.Pricing` tetap 97,06%, modul `Auth` tetap 87,48%, dan modul `Devices` tetap 86,86%. Di `src/Web`, `npm run lint`, `npm test` (14/14), dan `npm run build` lulus. Uji jalan lokal end-to-end 8 langkah nyata (`Server.Api` + `Client.Service` console + pinning SHA-256 dev cert + DPAPI `device.secret` + `lock`/`unlock`/`restart` dry-run + server bounce reconnect & flush `EventQueue` + restart klien dengan strict pinning tanpa re-pair) lulus seluruhnya.
