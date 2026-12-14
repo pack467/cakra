@@ -113,6 +113,11 @@ public sealed class PostgresModelTests
             .ToQueryString();
         sql.Should().ContainEquivalentOf("SUM(amount)");
         sql.Should().Contain("ledger_entries");
+
+        var userEntity = db.Model.FindEntityType(typeof(User));
+        userEntity.Should().NotBeNull();
+        var userColumns = userEntity!.GetProperties().Select(p => p.GetColumnName()).ToList();
+        userColumns.Should().Contain(["security_stamp", "two_factor_enabled", "pending_totp_secret_enc", "last_totp_time_step", "created_at"]);
     }
 
     [Fact]

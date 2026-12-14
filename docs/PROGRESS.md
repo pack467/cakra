@@ -73,3 +73,29 @@ Build .NET Debug dan Release lulus tanpa warning. Seluruh 219 tes .NET lulus (0 
   - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2).
 
 Build .NET Debug dan Release lulus tanpa warning. Seluruh 244 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (242/242) dan `Category=Postgres` (2/2) lulus. Coverlet mencatat cakupan baris `Server.Pricing` 97,06% dan `Server.Api` 70,91%. Lint, build, dan kedua tes Web juga lulus. Uji jalan lokal nyata pada `https://localhost:5443` dan `http://localhost:5080` berhasil.
+
+## [06] Auth & Roles — RENCANA (14 Desember 2026)
+
+- **Keputusan arsitektur:**
+  - Hash password memakai `PasswordHasher<User>` bawaan ASP.NET Core Identity (PBKDF2-HMAC-SHA512) tanpa paket non-Microsoft (didokumentasikan di `docs/adr/0002-password-hashing.md`).
+  - Sesi dashboard memakai cookie authentication (`HttpOnly`, `Secure`, `SameSite=Strict`, sliding expiration, validasi `SecurityStamp`) dengan respons API `401`/`403` `ProblemDetails` (tanpa redirect 302) dan proteksi Antiforgery (`X-XSRF-TOKEN`) untuk semua aksi tulis `/api/*`.
+  - TOTP RFC 6238 (6 digit, 30 detik, jendela ±1 langkah, anti-replay) ditulis sendiri memakai `HMACSHA1` BCL dan diverifikasi terhadap test vector resmi RFC 6238; secret dienkripsi via `IDataProtector` dengan key ring persisten di `%ProgramData%\Billing\keys` (dapat diatur via `Server:KeysDirectory`, diproteksi DPAPI di Windows).
+  - Kontrak `Shared` tidak diubah (enum `UserRole` sudah tersedia).
+- **Perubahan skema (`users`, migrasi baru untuk SQLite dan PostgreSQL):**
+  - Tambah kolom `security_stamp` (`varchar(64)`, wajib, untuk membatalkan sesi saat ganti password/peran/nonaktif), `two_factor_enabled` (`bool`, wajib), `pending_totp_secret_enc` (`varchar(512)`, opsional, menampung secret selama proses setup sebelum terverifikasi), `last_totp_time_step` (`bigint`, opsional, pencegahan replay kode TOTP), dan `created_at` (`DateTimeOffset` UTC, wajib).
+- **Daftar endpoint:**
+  - Publik: `GET /health`, `GET /api/system/public-info`, `GET /api/setup/status`, `POST /api/setup/owner` (hanya saat belum ada user; aman konkuren), `GET /api/auth/antiforgery`, `POST /api/auth/login` (rate-limited per IP, lockout 5x gagal -> 15 menit, dukung langkah 2 TOTP).
+  - Terautentikasi (termasuk Owner yang belum mengaktifkan 2FA): `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/2fa/setup`, `POST /api/auth/2fa/verify`.
+  - `CanOperate` (`Operator`, `Admin`, `Owner` dengan 2FA aktif): `POST /api/auth/change-password`.
+  - `CanManage` (`Admin`, `Owner` dengan 2FA aktif): `GET /api/system/info`, `GET /api/users`, `GET /api/users/{id}`, `POST /api/users`, `PUT /api/users/{id}`, `DELETE /api/users/{id}` (nonaktifkan user; Admin tidak boleh mengelola Owner; Owner aktif terakhir dilindungi).
+  - Setup gate: bila belum ada user, endpoint `/api/*` selain setup, antiforgery, dan public-info membalas `409 Conflict` `ProblemDetails` dengan `setupRequired: true`.
+- **Halaman Web (`src/Web`):**
+  - `/setup` (buat Owner pertama), `/login` (shadcn Form: username, password, langkah kode 2FA, pesan lockout, i18n `id`/`en`), `/setup-2fa` (QR code + secret `otpauth` + form verifikasi), `/` (layout dashboard sidebar + topbar dengan nama user, peran, logout, bahasa + placeholder Beranda), `/users` (`CanManage`: daftar, tambah, nonaktifkan), `/forbidden` (403), serta route guard berbasis status setup, autentikasi, 2FA Owner, dan peran.
+- **Urutan sub-tugas:**
+  1. ADR 0002 + pembaruan entitas `User`, konfigurasi EF, dan migrasi SQLite & PostgreSQL.
+  2. Primitif Auth (`PasswordHashingService`, `TotpService` RFC 6238, `LoginLockoutPolicy`, `AuthAuditLogger`) + tes unit.
+  3. Infrastruktur Cookie Auth, DataProtection DPAPI, Policy (`CanOperate`, `CanManage`, `OwnerOnly`, wajib 2FA Owner), Antiforgery, Rate Limiter per IP, Setup Gate, dan pembaruan `/api/system/info` & `/api/system/public-info`.
+  4. Endpoint Setup Owner, Login/Logout/Me, Change Password, dan 2FA Setup/Verify + tes integrasi HTTPS.
+  5. Endpoint CRUD `/api/users` (`CanManage`) + tes integrasi SQLite & PostgreSQL (`Category=Postgres`).
+  6. UI Web (`src/Web`: halaman auth/setup/2FA, layout dashboard, manajemen user, route guard, klien API CSRF/401, i18n, tes Vitest).
+  7. Verifikasi akhir (build Debug/Release, tes penuh & cakupan, uji jalan lokal `curl`, pembaruan dokumen, push & cek CI).

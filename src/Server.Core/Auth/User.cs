@@ -14,9 +14,19 @@ public sealed class User
 
     public string? TotpSecretEnc { get; set; }
 
+    public string? PendingTotpSecretEnc { get; set; }
+
+    public bool TwoFactorEnabled { get; set; }
+
+    public long? LastTotpTimeStep { get; set; }
+
+    public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+
     public bool IsActive { get; set; } = true;
 
     public int FailedAttempts { get; set; }
 
     public DateTimeOffset? LockedUntil { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
 }

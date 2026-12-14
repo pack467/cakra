@@ -566,6 +566,44 @@ public sealed class SqliteIntegrationTests : IAsyncLifetime
             .Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task UserAuthColumnsPersistAndRoundTripViaMigrations()
+    {
+        using var provider = BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        await db.Database.MigrateAsync();
+
+        var createdAt = new DateTimeOffset(2026, 12, 14, 14, 30, 0, TimeSpan.FromHours(7));
+        var user = new User
+        {
+            Username = "owner_schema",
+            PasswordHash = "pbkdf2-hash",
+            Role = UserRole.Owner,
+            TotpSecretEnc = "enc-active-secret",
+            PendingTotpSecretEnc = "enc-pending-secret",
+            TwoFactorEnabled = true,
+            LastTotpTimeStep = 59_500_000L,
+            SecurityStamp = "stamp-v1",
+            IsActive = true,
+            CreatedAt = createdAt,
+        };
+
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        await using var verifyScope = provider.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var saved = await verifyDb.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
+
+        saved.SecurityStamp.Should().Be("stamp-v1");
+        saved.TwoFactorEnabled.Should().BeTrue();
+        saved.PendingTotpSecretEnc.Should().Be("enc-pending-secret");
+        saved.LastTotpTimeStep.Should().Be(59_500_000L);
+        saved.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
+        saved.CreatedAt.Should().Be(createdAt.ToUniversalTime());
+    }
+
     private ServiceProvider BuildServiceProvider()
     {
         var configuration = new ConfigurationBuilder()
