@@ -14,7 +14,16 @@
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
   </ItemGroup>
-  <ItemGroup Condition="Exists('../Web/dist/index.html')">
-    <Content Include="../Web/dist/**/*" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
+  <Target Name="CopyWebDistToOutput" AfterTargets="Build" Condition="Exists('../Web/dist/index.html')">
+    <ItemGroup>
+      <_WebDistFiles Include="../Web/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WebDistFiles)" DestinationFiles="@(_WebDistFiles->'$(OutDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyWebDistToPublish" AfterTargets="Publish" Condition="Exists('../Web/dist/index.html')">
+    <ItemGroup>
+      <_WebDistPublishFiles Include="../Web/dist/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WebDistPublishFiles)" DestinationFiles="@(_WebDistPublishFiles->'$(PublishDir)wwwroot/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
