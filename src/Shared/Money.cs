@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Shared;
 
+[JsonConverter(typeof(MoneyJsonConverter))]
 public readonly record struct Money : IComparable<Money>
 {
     private static readonly CultureInfo RupiahCulture = CultureInfo.GetCultureInfo("id-ID");

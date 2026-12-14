@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using FluentAssertions;
 using Shared;
 
@@ -86,5 +87,49 @@ public class MoneyTests
         {
             CultureInfo.CurrentCulture = originalCulture;
         }
+    }
+
+    [Theory]
+    [InlineData(0L, "0")]
+    [InlineData(12_500L, "12500")]
+    [InlineData(-5_001L, "-5001")]
+    [InlineData(long.MaxValue, "9223372036854775807")]
+    [InlineData(long.MinValue, "-9223372036854775808")]
+    public void JsonRoundTripsAsIntegerRupiahAcrossDefaultAndWebOptions(long rupiah, string expectedJson)
+    {
+        var value = Money.FromRupiah(rupiah);
+
+        var defaultJson = JsonSerializer.Serialize(value);
+        defaultJson.Should().Be(expectedJson);
+        JsonSerializer.Deserialize<Money>(defaultJson).Should().Be(value);
+
+        var webJson = JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+        webJson.Should().Be(expectedJson);
+        JsonSerializer.Deserialize<Money>(webJson, JsonSerializerOptions.Web).Should().Be(value);
+    }
+
+    [Fact]
+    public void NullableMoneyRoundTripsNullAndIntegerInJson()
+    {
+        JsonSerializer.Serialize<Money?>(null, JsonSerializerOptions.Web).Should().Be("null");
+        JsonSerializer.Deserialize<Money?>("null", JsonSerializerOptions.Web).Should().BeNull();
+        JsonSerializer.Deserialize<Money?>("12500", JsonSerializerOptions.Web).Should().Be(Money.FromRupiah(12_500));
+    }
+
+    [Theory]
+    [InlineData("""{"rupiah":12500}""")]
+    [InlineData("""{"Rupiah":12500}""")]
+    [InlineData("\"12500\"")]
+    [InlineData("\"Rp 12.500\"")]
+    [InlineData("12.5")]
+    [InlineData("12.0")]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("[12500]")]
+    [InlineData("9223372036854775808")]
+    public void JsonDeserializationRejectsNonIntegerPayloads(string invalidJson)
+    {
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Money>(invalidJson));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Money>(invalidJson, JsonSerializerOptions.Web));
     }
 }
