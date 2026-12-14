@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Client.Service.Commands;
 using Client.Service.Configuration;
 using Client.Service.Connection;
@@ -22,6 +23,12 @@ internal sealed partial class Worker : BackgroundService
     private readonly IShellIpcServer shellIpc;
     private readonly ShellWatchdog shellWatchdog;
     private readonly ILogger<Worker> logger;
+    private readonly Channel<SessionStateChangedEventArgs> stateChangeChannel =
+        Channel.CreateUnbounded<SessionStateChangedEventArgs>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            AllowSynchronousContinuations = false,
+        });
 
     public Worker(
         ClientConfigStore configStore,
@@ -69,6 +76,7 @@ internal sealed partial class Worker : BackgroundService
         {
             stateMachine.TryTransition(ClientSessionState.Locked, "service_boot_complete");
 
+            var statePumpTask = PumpStateChangesAsync(stoppingToken);
             var ipcTask = shellIpc.RunAsync(stoppingToken);
             var watchdogTask = shellWatchdog.RunAsync(stoppingToken);
 
@@ -79,7 +87,7 @@ internal sealed partial class Worker : BackgroundService
 
             var connectionTask = serverConnection.RunAsync(credentials, commandExecutor, stoppingToken);
 
-            await Task.WhenAll(ipcTask, watchdogTask, connectionTask).ConfigureAwait(false);
+            await Task.WhenAll(statePumpTask, ipcTask, watchdogTask, connectionTask).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -95,21 +103,28 @@ internal sealed partial class Worker : BackgroundService
         }
     }
 
-    private void OnStateChanged(object? sender, SessionStateChangedEventArgs e)
+    private void OnStateChanged(object? sender, SessionStateChangedEventArgs e) =>
+        _ = stateChangeChannel.Writer.TryWrite(e);
+
+    private async Task PumpStateChangesAsync(CancellationToken stoppingToken)
     {
-        _ = Task.Run(async () =>
+        await foreach (var change in stateChangeChannel.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
         {
             try
             {
                 await shellIpc
-                    .SendStateChangedAsync(e.NewState, e.PreviousState, e.Reason, CancellationToken.None)
+                    .SendStateChangedAsync(change.NewState, change.PreviousState, change.Reason, stoppingToken)
                     .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception ex)
             {
-                LogStatePushFailed(logger, e.NewState, ex);
+                LogStatePushFailed(logger, change.NewState, ex);
             }
-        });
+        }
     }
 
     private Task OnShellClientConnectedAsync(CancellationToken cancellationToken) =>

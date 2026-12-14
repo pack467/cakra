@@ -14,13 +14,29 @@ internal sealed class Win32ScreenProvider : IScreenProvider
         var scaleX = 1.0;
         var scaleY = 1.0;
 
-        if (Application.Current?.MainWindow is { } window)
+        var app = Application.Current;
+        if (app is not null)
         {
-            var source = PresentationSource.FromVisual(window);
-            if (source?.CompositionTarget is not null)
+            void ReadDpiScale()
             {
-                scaleX = source.CompositionTarget.TransformToDevice.M11;
-                scaleY = source.CompositionTarget.TransformToDevice.M22;
+                if (app.MainWindow is { } window)
+                {
+                    var source = PresentationSource.FromVisual(window);
+                    if (source?.CompositionTarget is not null)
+                    {
+                        scaleX = source.CompositionTarget.TransformToDevice.M11;
+                        scaleY = source.CompositionTarget.TransformToDevice.M22;
+                    }
+                }
+            }
+
+            if (app.Dispatcher.CheckAccess())
+            {
+                ReadDpiScale();
+            }
+            else if (!app.Dispatcher.HasShutdownStarted)
+            {
+                app.Dispatcher.Invoke(ReadDpiScale);
             }
         }
 

@@ -312,6 +312,49 @@ public sealed class PipeAndBridgeTests : IDisposable
         postedJson.Should().Contain(j => j.Contains("\"HostSnapshot\"", StringComparison.Ordinal) && j.Contains("\"devMode\":true", StringComparison.Ordinal));
     }
 
+    [Fact]
+    [Trait("Platform", "Windows")]
+    public async Task ShellPipeClientContinuesReadingAfterSubscriberException()
+    {
+        var pipeName = $"Billing.Shell.Resilience.{Guid.NewGuid():N}";
+        var clock = new FakeTimeProvider();
+        var logs = new List<string>();
+        using var pipeClient = new ShellPipeClient(pipeName, clock, msg => logs.Add(msg));
+
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gotMessage = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        pipeClient.ConnectionChanged += isConnected =>
+        {
+            if (isConnected)
+            {
+                connected.TrySetResult();
+            }
+        };
+        pipeClient.StateChangedReceived += _ => throw new InvalidOperationException("Simulated UI handler error");
+        pipeClient.ShowMessageReceived += payload => gotMessage.TrySetResult(payload.Text);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
+        var waitConn = server.WaitForConnectionAsync(cts.Token);
+        var runTask = pipeClient.RunAsync(cts.Token);
+
+        await waitConn.WaitAsync(TimeSpan.FromSeconds(5));
+        await connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await using var writer = new StreamWriter(server, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync("""{"type":"StateChanged","payload":{"state":"Locked","previousState":null,"reason":"test"}}""");
+        await writer.WriteLineAsync("""{"type":"ShowMessage","payload":{"text":"Tetap jalan","serverTimeUtc":null}}""");
+
+        var message = await gotMessage.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        message.Should().Be("Tetap jalan");
+        pipeClient.IsConnected.Should().BeTrue();
+        logs.Should().Contain(l => l.Contains("Simulated UI handler error", StringComparison.Ordinal));
+
+        await cts.CancelAsync();
+        await runTask;
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

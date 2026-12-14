@@ -191,31 +191,38 @@ public sealed class ShellPipeClient : IShellPipeClient
 
     private void DispatchEnvelope(ShellPipeEnvelope envelope)
     {
-        switch (envelope.Type)
+        try
         {
-            case ShellPipeMessageTypes.StateChanged:
-                if (envelope.DeserializePayload<PipeStateChangedPayload>() is { } statePayload)
-                {
-                    StateChangedReceived?.Invoke(statePayload);
-                }
+            switch (envelope.Type)
+            {
+                case ShellPipeMessageTypes.StateChanged:
+                    if (envelope.DeserializePayload<PipeStateChangedPayload>() is { } statePayload)
+                    {
+                        StateChangedReceived?.Invoke(statePayload);
+                    }
 
-                break;
+                    break;
 
-            case ShellPipeMessageTypes.TimerUpdate:
-                if (envelope.DeserializePayload<PipeTimerUpdatePayload>() is { } timerPayload)
-                {
-                    TimerUpdateReceived?.Invoke(timerPayload);
-                }
+                case ShellPipeMessageTypes.TimerUpdate:
+                    if (envelope.DeserializePayload<PipeTimerUpdatePayload>() is { } timerPayload)
+                    {
+                        TimerUpdateReceived?.Invoke(timerPayload);
+                    }
 
-                break;
+                    break;
 
-            case ShellPipeMessageTypes.ShowMessage:
-                if (envelope.DeserializePayload<PipeShowMessagePayload>() is { } msgPayload)
-                {
-                    ShowMessageReceived?.Invoke(msgPayload);
-                }
+                case ShellPipeMessageTypes.ShowMessage:
+                    if (envelope.DeserializePayload<PipeShowMessagePayload>() is { } msgPayload)
+                    {
+                        ShowMessageReceived?.Invoke(msgPayload);
+                    }
 
-                break;
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"Error dispatching pipe message '{envelope.Type}': {ex.Message}");
         }
     }
 
