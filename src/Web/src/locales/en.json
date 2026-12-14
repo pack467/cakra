@@ -1,8 +1,128 @@
 {
+  "appTitle": "Cakra Billing",
   "greeting": "Hello",
+  "loading": "Loading...",
   "languageLabel": "Language",
   "languages": {
     "id": "Bahasa Indonesia",
     "en": "English"
+  },
+  "roles": {
+    "Operator": "Operator",
+    "Admin": "Admin",
+    "Owner": "Owner"
+  },
+  "nav": {
+    "home": "Home",
+    "users": "Users",
+    "twoFactor": "2FA Security",
+    "logout": "Sign Out"
+  },
+  "validation": {
+    "usernameRequired": "Username is required.",
+    "usernameMin": "Username must be at least 3 characters.",
+    "usernameMax": "Username must be at most 64 characters.",
+    "usernamePattern": "Username may only contain letters, digits, dots, underscores, or hyphens.",
+    "passwordRequired": "Password is required.",
+    "passwordMin": "Password must be at least 8 characters.",
+    "confirmPasswordMismatch": "Password confirmation does not match.",
+    "totpCodeFormat": "2FA code must be a 6-digit number."
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "invalid_credentials": "Invalid username or password.",
+    "account_locked": "Account temporarily locked due to too many failed login attempts. Try again in {{minutes}} minute(s).",
+    "account_locked_generic": "Account temporarily locked due to too many failed login attempts.",
+    "invalid_totp": "Invalid 2FA code.",
+    "replayed_totp": "That 2FA code has already been used. Wait for the next 30-second code.",
+    "rate_limit_exceeded": "Too many attempts from this IP address. Please wait and try again.",
+    "setup_already_completed": "The initial Owner account already exists. Please sign in.",
+    "username_exists": "Username is already taken.",
+    "admin_cannot_manage_owner": "Admins cannot create, modify, or deactivate Owner accounts.",
+    "last_active_owner_protected": "The last active Owner cannot be deactivated or demoted."
+  },
+  "setup": {
+    "title": "Create First Owner Account",
+    "subtitle": "No staff account exists on this server yet. Create an Owner account to secure {{cafeName}}.",
+    "usernameLabel": "Owner Username",
+    "usernamePlaceholder": "e.g. owner",
+    "passwordLabel": "Password",
+    "passwordHint": "Minimum 8 characters.",
+    "confirmPasswordLabel": "Confirm Password",
+    "submit": "Create Owner Account",
+    "submitting": "Saving..."
+  },
+  "login": {
+    "title": "Sign In to Dashboard",
+    "subtitle": "Sign in with your staff account to manage {{cafeName}}.",
+    "usernameLabel": "Username",
+    "usernamePlaceholder": "Enter username",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "Enter password",
+    "totpLabel": "2FA Code (6 digits)",
+    "totpPlaceholder": "000000",
+    "totpHint": "Open your authenticator app and enter the current 6-digit code.",
+    "submit": "Sign In",
+    "verifySubmit": "Verify & Sign In",
+    "submitting": "Processing...",
+    "backToCredentials": "Back"
+  },
+  "twoFactor": {
+    "title": "Enable 2FA Authentication",
+    "mandatoryNotice": "Owner accounts must enable 2FA (TOTP) before accessing other dashboard features.",
+    "optionalNotice": "Add an extra layer of protection with an authenticator app (Google Authenticator, Aegis, or Bitwarden).",
+    "stepScanTitle": "1. Scan the QR code or enter the secret key",
+    "manualSecretLabel": "Manual Secret Key",
+    "otpAuthLabel": "otpauth URI",
+    "copySecret": "Copy Secret",
+    "copied": "Copied",
+    "regenerate": "Regenerate Secret",
+    "stepVerifyTitle": "2. Enter the 6-digit code to confirm",
+    "codeLabel": "6-Digit Verification Code",
+    "verifyButton": "Enable 2FA",
+    "verifying": "Verifying...",
+    "enabledSuccess": "2FA enabled successfully.",
+    "backToHome": "Back to Home"
+  },
+  "home": {
+    "title": "Home",
+    "welcome": "Welcome, {{username}}",
+    "subtitle": "{{cafeName}} operations dashboard (v{{version}}).",
+    "roleCardTitle": "Active Role",
+    "roleCardDesc": "Your session permissions are enforced by your account role.",
+    "twoFactorCardTitle": "2FA Status",
+    "twoFactorActive": "Enabled",
+    "twoFactorInactive": "Not Enabled",
+    "manageTwoFactor": "Configure 2FA",
+    "roadmapTitle": "Operations Overview",
+    "roadmapBody": "The realtime PC card grid arrives in Stage 12 once Devices, SignalR, and Sessions modules are wired."
+  },
+  "users": {
+    "title": "User Management",
+    "subtitle": "Manage Operator, Admin, and Owner accounts for the dashboard.",
+    "addTitle": "Add New User",
+    "usernameLabel": "Username",
+    "passwordLabel": "Initial Password",
+    "roleLabel": "Role",
+    "createButton": "Add User",
+    "creating": "Saving...",
+    "listTitle": "Staff Accounts",
+    "colUsername": "Username",
+    "colRole": "Role",
+    "colTwoFactor": "2FA",
+    "colStatus": "Status",
+    "colActions": "Actions",
+    "statusActive": "Active",
+    "statusInactive": "Inactive",
+    "deactivate": "Deactivate",
+    "deactivating": "Processing...",
+    "createdSuccess": "New user created successfully.",
+    "deactivatedSuccess": "User deactivated successfully."
+  },
+  "forbidden": {
+    "code": "403",
+    "title": "Access Denied",
+    "description": "Your account role does not have permission to view this page.",
+    "backHome": "Back to Home"
   }
 }

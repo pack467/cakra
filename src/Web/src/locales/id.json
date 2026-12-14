@@ -1,8 +1,128 @@
 {
+  "appTitle": "Cakra Billing",
   "greeting": "Halo",
+  "loading": "Memuat...",
   "languageLabel": "Bahasa",
   "languages": {
     "id": "Bahasa Indonesia",
     "en": "English"
+  },
+  "roles": {
+    "Operator": "Operator",
+    "Admin": "Admin",
+    "Owner": "Owner"
+  },
+  "nav": {
+    "home": "Beranda",
+    "users": "Pengguna",
+    "twoFactor": "Keamanan 2FA",
+    "logout": "Keluar"
+  },
+  "validation": {
+    "usernameRequired": "Username wajib diisi.",
+    "usernameMin": "Username minimal 3 karakter.",
+    "usernameMax": "Username maksimal 64 karakter.",
+    "usernamePattern": "Username hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.",
+    "passwordRequired": "Password wajib diisi.",
+    "passwordMin": "Password minimal 8 karakter.",
+    "confirmPasswordMismatch": "Konfirmasi password tidak cocok.",
+    "totpCodeFormat": "Kode 2FA harus berupa 6 digit angka."
+  },
+  "errors": {
+    "generic": "Terjadi kesalahan. Silakan coba lagi.",
+    "invalid_credentials": "Username atau password salah.",
+    "account_locked": "Akun terkunci sementara karena terlalu banyak percobaan login gagal. Coba lagi dalam {{minutes}} menit.",
+    "account_locked_generic": "Akun terkunci sementara karena terlalu banyak percobaan login gagal.",
+    "invalid_totp": "Kode 2FA tidak valid.",
+    "replayed_totp": "Kode 2FA sudah pernah digunakan. Tunggu kode 30 detik berikutnya.",
+    "rate_limit_exceeded": "Terlalu banyak percobaan dari alamat IP ini. Tunggu sebentar lalu coba lagi.",
+    "setup_already_completed": "Akun Owner awal sudah dibuat. Silakan masuk.",
+    "username_exists": "Username sudah digunakan.",
+    "admin_cannot_manage_owner": "Admin tidak dapat membuat, mengubah, atau menonaktifkan akun Owner.",
+    "last_active_owner_protected": "Owner aktif terakhir tidak dapat dinonaktifkan atau diturunkan perannya."
+  },
+  "setup": {
+    "title": "Buat Akun Owner Pertama",
+    "subtitle": "Belum ada akun staf di server ini. Buat akun Owner untuk mengamankan dasbor {{cafeName}}.",
+    "usernameLabel": "Username Owner",
+    "usernamePlaceholder": "contoh: owner",
+    "passwordLabel": "Password",
+    "passwordHint": "Minimal 8 karakter.",
+    "confirmPasswordLabel": "Konfirmasi Password",
+    "submit": "Buat Akun Owner",
+    "submitting": "Menyimpan..."
+  },
+  "login": {
+    "title": "Masuk ke Dasbor",
+    "subtitle": "Masuk dengan akun staf untuk mengelola {{cafeName}}.",
+    "usernameLabel": "Username",
+    "usernamePlaceholder": "Masukkan username",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "Masukkan password",
+    "totpLabel": "Kode 2FA (6 digit)",
+    "totpPlaceholder": "000000",
+    "totpHint": "Buka aplikasi authenticator dan masukkan kode 6 digit saat ini.",
+    "submit": "Masuk",
+    "verifySubmit": "Verifikasi & Masuk",
+    "submitting": "Memproses...",
+    "backToCredentials": "Kembali"
+  },
+  "twoFactor": {
+    "title": "Aktifkan Autentikasi 2FA",
+    "mandatoryNotice": "Akun Owner wajib mengaktifkan 2FA (TOTP) sebelum dapat mengakses fitur dasbor lainnya.",
+    "optionalNotice": "Tambahkan lapisan keamanan ekstra dengan aplikasi authenticator (Google Authenticator, Aegis, atau Bitwarden).",
+    "stepScanTitle": "1. Pindai QR atau masukkan kode rahasia",
+    "manualSecretLabel": "Kode Rahasia Manual",
+    "otpAuthLabel": "URI otpauth",
+    "copySecret": "Salin Kode",
+    "copied": "Disalin",
+    "regenerate": "Buat Ulang Kode",
+    "stepVerifyTitle": "2. Masukkan kode 6 digit untuk konfirmasi",
+    "codeLabel": "Kode Verifikasi 6 Digit",
+    "verifyButton": "Aktifkan 2FA",
+    "verifying": "Memverifikasi...",
+    "enabledSuccess": "2FA berhasil diaktifkan.",
+    "backToHome": "Kembali ke Beranda"
+  },
+  "home": {
+    "title": "Beranda",
+    "welcome": "Selamat datang, {{username}}",
+    "subtitle": "Dasbor operasional {{cafeName}} (v{{version}}).",
+    "roleCardTitle": "Peran Aktif",
+    "roleCardDesc": "Hak akses sesi saat ini ditentukan oleh peran akun Anda.",
+    "twoFactorCardTitle": "Status 2FA",
+    "twoFactorActive": "Aktif",
+    "twoFactorInactive": "Belum Aktif",
+    "manageTwoFactor": "Atur 2FA",
+    "roadmapTitle": "Ringkasan Operasional",
+    "roadmapBody": "Grid kartu PC realtime akan hadir di Tahap 12 setelah modul Devices, SignalR, dan Sessions aktif."
+  },
+  "users": {
+    "title": "Manajemen Pengguna",
+    "subtitle": "Kelola akun Operator, Admin, dan Owner untuk dasbor.",
+    "addTitle": "Tambah Pengguna Baru",
+    "usernameLabel": "Username",
+    "passwordLabel": "Password Awal",
+    "roleLabel": "Peran",
+    "createButton": "Tambah Pengguna",
+    "creating": "Menyimpan...",
+    "listTitle": "Daftar Pengguna",
+    "colUsername": "Username",
+    "colRole": "Peran",
+    "colTwoFactor": "2FA",
+    "colStatus": "Status",
+    "colActions": "Aksi",
+    "statusActive": "Aktif",
+    "statusInactive": "Nonaktif",
+    "deactivate": "Nonaktifkan",
+    "deactivating": "Memproses...",
+    "createdSuccess": "Pengguna baru berhasil ditambahkan.",
+    "deactivatedSuccess": "Pengguna berhasil dinonaktifkan."
+  },
+  "forbidden": {
+    "code": "403",
+    "title": "Akses Ditolak",
+    "description": "Peran akun Anda tidak memiliki izin untuk membuka halaman ini.",
+    "backHome": "Kembali ke Beranda"
   }
 }

@@ -1,30 +1,47 @@
 import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
-import App from './App'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { AppRoutes } from './AppRoutes'
 import i18n from './i18n'
+import { api } from './lib/api'
+
+beforeEach(() => {
+  vi.spyOn(api, 'getPublicInfo').mockResolvedValue({
+    cafeName: 'Cakra Net',
+    version: '1.0.0',
+    setupRequired: false,
+  })
+  vi.spyOn(api, 'getMe').mockResolvedValue(null)
+})
 
 afterEach(async () => {
   cleanup()
+  vi.restoreAllMocks()
   await i18n.changeLanguage('id')
 })
 
-it('renders the greeting in Indonesian by default', () => {
-  render(<App />)
+it('renders the login screen in Indonesian by default and switches to English', async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
 
-  expect(screen.getByRole('heading', { name: 'Halo' })).toBeInTheDocument()
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/login']}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByRole('heading', { name: /masuk ke dasbor/i })).toBeInTheDocument()
   expect(document.documentElement).toHaveAttribute('lang', 'id')
-})
-
-it('renders the English greeting when the language changes', async () => {
-  render(<App />)
 
   fireEvent.change(screen.getByRole('combobox', { name: 'Bahasa' }), {
     target: { value: 'en' },
   })
 
-  expect(
-    await screen.findByRole('heading', { name: 'Hello' }),
-  ).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: /sign in to dashboard/i })).toBeInTheDocument()
   expect(document.documentElement).toHaveAttribute('lang', 'en')
 })
