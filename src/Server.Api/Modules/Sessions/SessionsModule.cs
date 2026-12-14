@@ -8,6 +8,7 @@ public static class SessionsModule
     public static IServiceCollection AddSessionsModule(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<ISessionHeartbeatService, SessionHeartbeatService>();
         return services;
     }
 
