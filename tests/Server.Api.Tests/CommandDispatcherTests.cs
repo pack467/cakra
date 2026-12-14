@@ -277,6 +277,75 @@ public sealed class CommandDispatcherTests : IAsyncLifetime
         (await harness.GetCommandAsync(commandId)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task HandleAckReconcilesPendingCommandWithoutActiveWaiterAndRetriesOnTransportException()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 22, 0, 0, TimeSpan.Zero));
+        await using var harness = await DispatcherHarness.CreateAsync(connectionString, clock);
+        var deviceId = await harness.SeedDeviceAsync("PC-08", "AA:BB:CC:DD:EE:09");
+
+        // 1. Offline command receives a late/unawaited CommandAck -> transitions Pending -> Acked.
+        var lateCmdId = Guid.CreateVersion7();
+        var pending = await harness.Dispatcher.SendAsync(deviceId, new LockCommand(lateCmdId, clock.GetUtcNow()));
+        pending.Status.Should().Be(CommandStatus.Pending);
+
+        await harness.Dispatcher.HandleAckAsync(deviceId, new CommandAck(lateCmdId, true, null));
+        var reconciled = await harness.GetCommandAsync(lateCmdId);
+        reconciled!.Status.Should().Be(CommandStatus.Acked);
+
+        // Idempotent second ack on already-Acked row does nothing.
+        await harness.Dispatcher.HandleAckAsync(deviceId, new CommandAck(lateCmdId, false, "ignored"));
+        (await harness.GetCommandAsync(lateCmdId))!.Status.Should().Be(CommandStatus.Acked);
+
+        // 2. Transport error on attempt 1 retries and succeeds on attempt 2.
+        harness.Registry.Register(deviceId, "conn-8", static () => { });
+        var attempts = 0;
+        harness.Sender.OnSend = (connId, cmd) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                throw new InvalidOperationException("Transient socket failure");
+            }
+
+            _ = harness.Dispatcher.HandleAckAsync(deviceId, new CommandAck(cmd.CommandId, true, null));
+            return Task.CompletedTask;
+        };
+
+        var retryCmdId = Guid.CreateVersion7();
+        var retried = await harness.Dispatcher.SendAsync(deviceId, new Unlock(retryCmdId, clock.GetUtcNow()));
+        retried.Status.Should().Be(CommandStatus.Acked);
+        retried.Attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SendAsyncFailsGracefullyWhenDeviceDisconnectsMidRetry()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 22, 0, 0, TimeSpan.Zero));
+        await using var harness = await DispatcherHarness.CreateAsync(connectionString, clock);
+        var deviceId = await harness.SeedDeviceAsync("PC-09", "AA:BB:CC:DD:EE:10");
+        harness.Registry.Register(deviceId, "conn-9", static () => { });
+
+        var firstAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Sender.OnSend = (connId, cmd) =>
+        {
+            firstAttempt.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        var cmdId = Guid.CreateVersion7();
+        var task = harness.Dispatcher.SendAsync(deviceId, new LockCommand(cmdId, clock.GetUtcNow()));
+        await firstAttempt.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Disconnect device before attempt 1 times out, then advance timeout.
+        harness.Registry.Unregister(deviceId, "conn-9");
+        clock.Advance(CommandDispatcher.AckTimeout);
+
+        var result = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        result.Status.Should().Be(CommandStatus.Failed);
+        result.Attempts.Should().Be(1);
+        result.Error.Should().Contain("disconnected");
+    }
+
     private sealed class RecordingClientCommandSender : IClientCommandSender
     {
         public Func<string, ServerCommand, Task>? OnSend { get; set; }

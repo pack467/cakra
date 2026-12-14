@@ -606,6 +606,32 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
             .StatusCode.Should().Be(HttpStatusCode.Accepted);
         (await ownerSession.PostJsonAsync($"/api/devices/{deviceB.DeviceId:D}/commands/lock", new DeviceCommandRequest(sharedCmdId)))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // 8. Malformed JSON -> 400; non-JSON body with content -> 415; empty body for restart/shutdown -> 202 with default 10s.
+        using (var badJsonReq = new HttpRequestMessage(HttpMethod.Post, $"/api/devices/{deviceA.DeviceId:D}/commands/lock")
+        {
+            Content = new StringContent("{not-json", System.Text.Encoding.UTF8, "application/json"),
+        })
+        {
+            badJsonReq.Headers.Add(AuthConstants.AntiforgeryHeaderName, ownerSession.CsrfToken);
+            (await ownerSession.Client.SendAsync(badJsonReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        using (var textReq = new HttpRequestMessage(HttpMethod.Post, $"/api/devices/{deviceA.DeviceId:D}/commands/restart")
+        {
+            Content = new StringContent("delay=10", System.Text.Encoding.UTF8, "text/plain"),
+        })
+        {
+            textReq.Headers.Add(AuthConstants.AntiforgeryHeaderName, ownerSession.CsrfToken);
+            (await ownerSession.Client.SendAsync(textReq)).StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        }
+
+        (await ownerSession.PostEmptyAsync($"/api/devices/{deviceA.DeviceId:D}/commands/restart"))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await ownerSession.PostEmptyAsync($"/api/devices/{deviceA.DeviceId:D}/commands/shutdown"))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await ownerSession.PostEmptyAsync($"/api/devices/{deviceA.DeviceId:D}/commands/unlock"))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
     }
 
     private WebApplicationFactory<Program> CreateFactory(FakeTimeProvider clock)
@@ -795,6 +821,8 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
         }
 
         public HttpClient Client { get; }
+
+        public string CsrfToken => csrfToken;
 
         public string GetCookieHeader() => cookieHandler.Cookies.GetCookieHeader(BaseUri);
 
