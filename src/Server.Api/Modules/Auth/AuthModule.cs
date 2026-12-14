@@ -26,6 +26,7 @@ public static class AuthModule
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<SetupCoordinator>();
         services.AddSingleton<IPasswordHashingService, PasswordHashingService>();
         services.AddSingleton<ITotpService, TotpService>();
         services.AddSingleton<ITotpSecretProtector, TotpSecretProtector>();
@@ -143,6 +144,8 @@ public static class AuthModule
         .WithName("GetAntiforgeryToken")
         .WithTags("Auth")
         .Produces<AntiforgeryTokenResponse>(StatusCodes.Status200OK);
+
+        endpoints.MapAuthFlowEndpoints();
 
         return endpoints;
     }
