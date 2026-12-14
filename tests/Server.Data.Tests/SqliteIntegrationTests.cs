@@ -660,6 +660,26 @@ public sealed class SqliteIntegrationTests : IAsyncLifetime
         savedDevice.MachineFingerprint.Should().Be("fp-machine-001");
         savedDevice.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
         savedDevice.RevokedAt.Should().Be(now.AddHours(2).ToUniversalTime());
+
+        var cmd = new DeviceCommand
+        {
+            DeviceId = device.Id,
+            Type = "Lock",
+            PayloadJson = """{"$type":"Lock"}""",
+            IssuedAt = now,
+            AckedAt = now.AddSeconds(2),
+            Status = CommandStatus.Failed,
+            Attempts = 3,
+            Error = "Timeout waiting for ack",
+        };
+        db.Commands.Add(cmd);
+        await db.SaveChangesAsync();
+
+        await using var cmdScope = provider.CreateAsyncScope();
+        var cmdDb = cmdScope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var savedCmd = await cmdDb.Commands.AsNoTracking().SingleAsync(c => c.Id == cmd.Id);
+        savedCmd.Attempts.Should().Be(3);
+        savedCmd.Error.Should().Be("Timeout waiting for ack");
     }
 
     private ServiceProvider BuildServiceProvider()

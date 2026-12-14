@@ -57,6 +57,10 @@ public sealed class DeviceCommand
 
     public CommandStatus Status { get; set; } = CommandStatus.Pending;
 
+    public int Attempts { get; set; }
+
+    public string? Error { get; set; }
+
     public Device? Device { get; set; }
 
     public static DeviceCommand FromServerCommand(Guid deviceId, ServerCommand command)

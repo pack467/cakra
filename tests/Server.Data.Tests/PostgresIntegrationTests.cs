@@ -124,6 +124,9 @@ public sealed class PostgresModelTests
 
         var tokenColumns = db.Model.FindEntityType(typeof(PairingToken))!.GetProperties().Select(p => p.GetColumnName()).ToList();
         tokenColumns.Should().Contain(["max_uses", "used_count", "label", "default_group_id", "created_at", "created_by", "revoked_at"]);
+
+        var commandColumns = db.Model.FindEntityType(typeof(DeviceCommand))!.GetProperties().Select(p => p.GetColumnName()).ToList();
+        commandColumns.Should().Contain(["attempts", "error"]);
     }
 
     [Fact]

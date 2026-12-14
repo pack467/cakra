@@ -123,3 +123,26 @@ Build .NET Debug dan Release lulus tanpa warning. Seluruh 266 tes .NET lulus (0 
   - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2).
 
 Build .NET Debug dan Release lulus tanpa warning. Seluruh 286 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (282/282) dan `Category=Postgres` (4/4: 1 `Server.Data.Tests` + 3 `Server.Api.Tests`) lulus. Pemeriksaan `has-pending-model-changes` untuk SQLite dan PostgreSQL bersih. Coverlet mencatat cakupan baris `Server.Pricing` 97,86% (branch 91,50%), `Server.Api` 86,67% (branch 61,90%), modul `Auth` 89,17%, dan modul `Devices` 89,01%. Di `src/Web`, `npm run lint`, `npm test` (14/14), dan `npm run build` lulus. Uji jalan lokal nyata via `curl` terhadap `https://localhost:5443` berhasil untuk seluruh skenario pairing, auth `"Device"`, deteksi kloning, dan revoke.
+
+## [08] SignalR Hub, Heartbeat, dan Pengiriman Perintah — RENCANA (14 Desember 2026)
+
+- **Keputusan arsitektur:**
+  - Kontrak `Shared` (`IClientHub`, `IClientCallbacks`, `ServerCommand`, `HeartbeatReply`, `ProtocolConstants.HubRoute = "/hubs/client"`) tidak diubah.
+  - SignalR server memakai pustaka bawaan `Microsoft.AspNetCore.App` (0 paket baru di `Server.Api`). Di `tests/Server.Api.Tests`, ditambahkan paket resmi `Microsoft.AspNetCore.SignalR.Client` `10.0.15` (Microsoft, terbit 10 November 2026, >2 minggu) untuk uji integrasi klien SignalR .NET nyata.
+  - Seluruh waktu (grace disconnect 15 detik, timeout ack 10 detik, watchdog 20 detik, interval sweep 10 detik, kedaluwarsa perintah offline `Message` 5 menit) memakai `TimeProvider` yang disuntikkan (`CreateTimer` / `PeriodicTimer(period, timeProvider)`) agar deterministik dengan `FakeTimeProvider`.
+  - Batas antarmodul dijaga dengan `ISessionHeartbeatService` di modul `Sessions` agar `ClientHub` tidak mengakses `DbSet<Session>` secara langsung.
+  - Jalur `/hubs/*` ditambahkan ke `IsReservedNonSpaPath` di `Program.cs`.
+- **Perubahan skema (`commands`, migrasi baru untuk SQLite dan PostgreSQL):**
+  - Tambah kolom `attempts` (`int`, wajib, default 0) dan `error` (`varchar(512)`, opsional) pada `DeviceCommand` untuk melacak percobaan retry dan pesan error `CommandAck`.
+- **Daftar Hub & Endpoint:**
+  - SignalR `ClientHub` di `/hubs/client` (`AuthenticationSchemes = "Device"`): `OnConnectedAsync`, `OnDisconnectedAsync` (grace 15 detik), `Hello` (validasi `ProtocolVersion` & `DeviceId`, flush antrean `Pending`), `Heartbeat` (update `last_seen_at` + status + sesi aktif, balas `HeartbeatReply`), `CommandAck`, `TamperEvent` (status `Tamper` + audit + `AlertRaised`), dan penanganan aman pesan fase lanjut (`LoginRequest`, `LogoutRequest`, `ChatMessage`, `Telemetry`, `PrintEvent`).
+  - SignalR `DashboardHub` di `/hubs/dashboard` (Cookie `CanOperate`, grup `"operators"`): push `DeviceStatusChanged`, `SessionChanged`, `AlertRaised`.
+  - REST perintah (`CanOperate`, CSRF, audit log, idempoten via `commandId` opsional): `POST /api/devices/{id}/commands/{lock|unlock|message|restart|shutdown}` dan `GET /api/devices/{id}/commands`.
+- **Layanan realtime:** `ConnectionRegistry`, `SignalRDeviceSessionTerminator` (mengganti `NoOpDeviceSessionTerminator` agar revoke langsung memutus koneksi SignalR aktif), `CommandDispatcher` (timeout ack 10 detik, retry maks 3x dengan `CommandId` sama, antrean offline + kedaluwarsa `Message` 5 menit), dan `DeviceWatchdog` (`BackgroundService` tiap 10 detik menandai `Offline` bila `last_seen_at > 20 detik`).
+- **Urutan sub-tugas:**
+  1. Pembaruan `DeviceCommand` (`attempts`, `error`) + migrasi SQLite & PostgreSQL + penambahan `Microsoft.AspNetCore.SignalR.Client` `10.0.15` untuk tes.
+  2. `ConnectionRegistry`, `DeviceStatusMapper`, `ISessionHeartbeatService` (modul `Sessions`), dan tes unit dengan `FakeTimeProvider`.
+  3. `DashboardHub`, `IDashboardNotifier`, `ClientHub`, `SignalRDeviceSessionTerminator`, `DeviceWatchdog`, dan konfigurasi SignalR di `Program.cs`.
+  4. `CommandDispatcher` (retry, timeout, idempotensi, antrean offline & expiry) + endpoint REST `POST /api/devices/{id}/commands/{lock|unlock|message|restart|shutdown}` & `GET /api/devices/{id}/commands` + tes unit.
+  5. Suite tes integrasi SignalR & REST (`WebApplicationFactory` SQLite HTTPS) + tes integrasi PostgreSQL (`Category=Postgres`).
+  6. Verifikasi penuh (build Debug/Release, seluruh tes & cakupan, uji jalan lokal nyata dengan klien SignalR + `curl`, pembaruan dokumen, push & cek CI).

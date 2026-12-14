@@ -20,6 +20,8 @@ public sealed class DeviceCommandConfiguration : IEntityTypeConfiguration<Device
         builder.Property(c => c.IssuedAt).HasColumnName("issued_at").IsRequired();
         builder.Property(c => c.AckedAt).HasColumnName("acked_at");
         builder.Property(c => c.Status).HasColumnName("status").IsRequired();
+        builder.Property(c => c.Attempts).HasColumnName("attempts").IsRequired();
+        builder.Property(c => c.Error).HasColumnName("error").HasMaxLength(512);
 
         builder.HasIndex(c => new { c.DeviceId, c.Status }).HasDatabaseName("ix_commands_device_id_status");
 

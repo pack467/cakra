@@ -219,9 +219,18 @@ namespace Server.Data.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasColumnName("acked_at");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("attempts");
+
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("TEXT")
                         .HasColumnName("device_id");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("error");
 
                     b.Property<string>("IssuedAt")
                         .IsRequired()
