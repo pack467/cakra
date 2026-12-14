@@ -120,7 +120,9 @@ public sealed class ServerConnectionTests : IDisposable
         // Attempt 3 connects -> Hello sent, EventQueue flushed (TamperEvent delivered), initial Heartbeat sent & clock synced!
         await WaitUntilAsync(() => transport.HelloMessages.Count == 1
             && transport.TamperEvents.Count == 1
-            && transport.Heartbeats.Count == 1);
+            && transport.Heartbeats.Count == 1
+            && serverClock.IsSynchronized
+            && shellSink.TimerUpdates.Count == 1);
 
         transport.HelloMessages[0].DeviceId.Should().Be(creds.DeviceId);
         transport.HelloMessages[0].MacAddress.Should().Be("AA:BB:CC:DD:EE:01");
