@@ -60,7 +60,26 @@ dotnet test Billing.sln --configuration Release --filter "Category!=Postgres"
 
 # Khusus tes integrasi PostgreSQL (butuh Docker Linux containers)
 dotnet test tests/Server.Data.Tests/Server.Data.Tests.csproj --configuration Release --filter "Category=Postgres"
+dotnet test tests/Server.Api.Tests/Server.Api.Tests.csproj --configuration Release --filter "Category=Postgres"
 ```
+
+### Menjalankan Server Lokal (`Server.Api`)
+
+Bangun antarmuka web terlebih dahulu (agar berkas statis tersalin otomatis ke `wwwroot` output server), lalu jalankan server:
+
+```powershell
+Set-Location src/Web
+npm ci
+npm run build
+Set-Location ../..
+dotnet run --project src/Server.Api
+```
+
+- Web UI & SPA: `https://localhost:5443` (HTTP `http://localhost:5080` otomatis redirect ke HTTPS `5443`).
+- Health check: `GET https://localhost:5443/health`
+- Info sistem: `GET https://localhost:5443/api/system/info`
+- OpenAPI & Swagger UI (**Development saja**): `https://localhost:5443/openapi/v1.json` dan `https://localhost:5443/swagger`
+- Log bergulir Serilog (retensi 14 hari): default `%ProgramData%\Billing\logs` (bisa diubah lewat `Server:LogDirectory`).
 
 ### Antarmuka Web
 
@@ -87,5 +106,5 @@ Workflow [.github/workflows/ci.yml](.github/workflows/ci.yml) menjalankan tiga j
 
 ## Status Saat Ini
 
-- **Fase 0 (Fondasi) — Tahap 01–04 selesai:** monorepo & CI, kontrak `Shared`, mesin tarif `Server.Pricing` (cakupan baris 97,06%), dan lapisan data EF Core SQLite/PostgreSQL beserta migrasi awal.
-- **Berikutnya:** Tahap 05 — Kerangka host `Server.Api`.
+- **Fase 0 (Fondasi) — Tahap 01–05 selesai:** monorepo & CI, kontrak `Shared`, mesin tarif `Server.Pricing` (cakupan baris 97,06%), lapisan data EF Core SQLite/PostgreSQL beserta migrasi awal, dan kerangka host `Server.Api` (Windows Service, Kestrel HTTPS/HTTP redirect, Serilog, 13 modul modular monolith, migrasi otomatis + backup SQLite pra-migrasi, `ProblemDetails`, FluentValidation, `/health`, `/api/system/info`, OpenAPI/Swagger Development, serta penyajian SPA `wwwroot`).
+- **Berikutnya:** Tahap 06 — Modul `Auth & Roles` (autentikasi dashboard, peran, lockout, dan 2FA Owner).

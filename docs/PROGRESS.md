@@ -53,25 +53,23 @@ Build .NET Debug dan Release lulus tanpa warning. Seluruh 167 tes .NET lulus (te
 
 Build .NET Debug dan Release lulus tanpa warning. Seluruh 219 tes .NET lulus (0 gagal, 0 dilewati). Coverlet mencatat cakupan baris `Server.Pricing` sebesar 97,06% (naik dari 96,97%). Lint, build, dan kedua tes Web juga lulus.
 
-## [05] Kerangka host `Server.Api` — RENCANA (14 Desember 2026)
+## [05] Kerangka host `Server.Api` — SELESAI (14 Desember 2026)
 
 - **Lingkup (sesuai Prompt 05 di `Prompt AI Coder - Billing Warnet.md`):** kerangka host ASP.NET Core modular monolith. Endpoint autentikasi/peran (Tahap 06), pairing perangkat (Tahap 07), SignalR hub & command dispatcher (Tahap 08), serta sesi/billing (Tahap 11) tidak diimplementasikan di tahap ini.
-- **Daftar endpoint / hub Tahap 05:**
-  - `GET /health` — status kesehatan server (cek koneksi DB + uptime berbasis `TimeProvider`), publik (belum ada auth di Tahap 05).
-  - `GET /api/system/info` — info versi server, nama warnet, waktu server UTC (`TimeProvider`), provider DB, uptime, dan ringkasan `ServerOptions`, publik.
-  - `GET /openapi/v1.json` & `GET /swagger` — spesifikasi OpenAPI dan Swagger UI, aktif **hanya di lingkungan Development**.
-  - `GET /` & fallback non-`/api` — berkas statis hasil build `src/Web` (`wwwroot`) dengan fallback `index.html` (rute `/api/*` yang tidak ditemukan tetap mengembalikan `404 ProblemDetails`).
-  - SignalR Hub: belum dipetakan pada Tahap 05 (dijadwalkan pada Tahap 08).
-- **Struktur proyek `src/Server.Api`:**
-  - `Configuration/` — `ServerOptions`, `OfflinePolicy`, `ServerOptionsValidator`, `appsettings.json`, `appsettings.Development.json`.
-  - `Infrastructure/` — `DatabaseStartupInitializer` (backup online SQLite pra-migrasi + `MigrateAsync` + `BillingDataSeeder`), `ApiExceptionHandler` (`ProblemDetails` termasuk pemetaan input `Money` invalid -> 400, `DelaySeconds` invalid -> 400, kelas PC tanpa tarif -> 422, konflik append-only/concurrency -> 409), `ValidationFilter<T>` (FluentValidation), `ServerUptime`, `DatabaseHealthCheck`.
-  - `Endpoints/` — `SystemEndpoints` (`/health`, `/api/system/info`).
-  - `Modules/` — kerangka 13 modul blueprint §5.1 (`Auth`, `Devices`, `Sessions`, `Pricing`, `Members`, `Pos`, `Shifts`, `Reports`, `Policies`, `Updates`, `Notifications`, `Audit`, `Licensing`) lengkap dengan `Add*Module()`, `Map*Endpoints()`, dan `README.md` per modul, plus `ModuleRegistrationExtensions`.
-  - `Program.cs` — `UseWindowsService()`, Kestrel HTTPS (`5443`) + HTTP (`5080`) redirect, Serilog (rolling file `%ProgramData%\Billing\logs`, retensi 14 hari), `TimeProvider.System`, `AddBillingData`, `AddBillingModules`, OpenAPI/Swagger Development, static files + SPA fallback.
-- **Urutan kerja (1 sub-tugas = 1 commit TDD):**
-  1. Paket NuGet terverifikasi + `ServerOptions` & validasinya.
-  2. `DatabaseStartupInitializer` (backup SQLite pra-migrasi + migrasi otomatis + seeder idempoten).
-  3. Kerangka 13 modul modular monolith + registrasi `IPricingEngine`.
-  4. `ApiExceptionHandler` (`ProblemDetails`) + `ValidationFilter<T>` (FluentValidation).
-  5. Wiring `Program.cs`, `/health`, `/api/system/info`, OpenAPI/Swagger Development, static SPA + tes integrasi SQLite & PostgreSQL (`Category=Postgres`).
-  6. Uji jalan lokal (`https://localhost:5443`), cakupan Coverlet, pembaruan `README.md` & `PROGRESS.md`, push & cek CI.
+- **Dibuat:**
+  - `ServerOptions` (`CafeName`, `HttpsPort=5443`, `HttpPort=5080`, `EnableHttpsRedirection`, `OfflinePolicy=GraceThenLock`, `RecoveryWindowMinutes=3`, `OfflineGraceMinutes=10`, `LogDirectory`, `AutoMigrate`, `SeedDefaultData`) + validasi FluentValidation `ServerOptionsValidator`, serta `appsettings.json` / `appsettings.Development.json` bebas rahasia.
+  - `DatabaseStartupInitializer`: backup online SQLite pra-migrasi (`SqliteConnection.BackupDatabase`, timestamp UTC via `TimeProvider`) bila berkas SQLite sudah ada dan ada migrasi tertunda, dilanjut `MigrateAsync` dan `BillingDataSeeder.SeedAsync` idempoten. Juga perbaikan `SqlitePragmaConnectionInterceptor` agar melewati `PRAGMA journal_mode = WAL` saat EF Core membuka koneksi pengecekan `ReadOnly`.
+  - Kerangka 13 modul modular monolith (`Auth`, `Devices`, `Sessions`, `Pricing`, `Members`, `Pos`, `Shifts`, `Reports`, `Policies`, `Updates`, `Notifications`, `Audit`, `Licensing`) di `src/Server.Api/Modules/`, masing-masing memiliki `Add*Module()`, `Map*Endpoints()`, dan `README.md` satu paragraf, plus `ModuleRegistrationExtensions` dan registrasi singleton `IPricingEngine`.
+  - `ApiExceptionHandler` (`ProblemDetails`: `ValidationException`/JSON/invalid `Money`/`ArgumentException` -> `400`, tarif kelas PC belum diatur dari `Server.Pricing` -> `422`, `AppendOnlyViolationException`/`DbUpdateConcurrencyException` -> `409`, error tak terduga -> `500` tanpa bocor stack trace di Production) dan `ValidationFilter<T>` (`WithValidation<T>()`).
+  - Host `Program.cs`: `UseWindowsService()`, Kestrel HTTPS (`5443`) + HTTP (`5080`) redirect (`307`), Serilog (Console + rolling file harian `%ProgramData%\Billing\logs`, retensi 14 hari), `TimeProvider.System`, `ServerUptime` (diinisialisasi langsung saat boot), `DatabaseHealthCheck`, `GET /health`, `GET /api/system/info`, OpenAPI (`/openapi/v1.json`) & Swagger UI (`/swagger`) khusus `Development`, serta penyajian berkas statis hasil build `src/Web` (`wwwroot`) dengan fallback `index.html` dan `404 ProblemDetails` untuk rute `/api/*` yang tidak ditemukan.
+  - Pembaruan `.github/workflows/ci.yml` agar job `PostgreSQL` (`ubuntu-latest`) menjalankan tes `Category=Postgres` pada `Server.Data.Tests` dan `Server.Api.Tests`.
+- **Paket NuGet baru (resmi, stabil >2 minggu):** `Microsoft.Extensions.Hosting.WindowsServices` `10.0.15`, `Microsoft.AspNetCore.OpenApi` `10.0.15`, `Swashbuckle.AspNetCore.SwaggerUI` `10.3.1`, `Serilog.AspNetCore` `10.0.0`, `Serilog.Sinks.File` `7.0.0`, `FluentValidation` `12.2.0`, `FluentValidation.DependencyInjectionExtensions` `12.2.0`, serta untuk tes `Microsoft.AspNetCore.Mvc.Testing` `10.0.15` dan `Microsoft.Extensions.TimeProvider.Testing` `10.11.1`.
+- **Keputusan/asumsi:** berkas hasil build `src/Web/dist` disalin lewat target MSBuild ke `$(OutDir)wwwroot` dan `$(PublishDir)wwwroot` bila tersedia agar artefak JS tidak di-commit ke Git dan CI `.NET` tetap lulus tanpa harus menjalankan `npm run build` lebih dulu. `ServerUptime` di-resolve saat startup agar `uptimeSeconds` akurat sejak boot.
+- **Cara menguji manual:** bangun web (`npm run build` di `src/Web`), lalu jalankan `dotnet run --project src/Server.Api`. Cek `http://localhost:5080/api/system/info` (redirect 307 ke `https://localhost:5443`), `GET https://localhost:5443/health`, `GET https://localhost:5443/api/system/info`, `https://localhost:5443/`, dan di Development `https://localhost:5443/swagger`.
+- **Utang teknis / TODO:**
+  - **Tahap 06:** modul `Auth & Roles` (login cookie, peran Operator/Admin/Owner, lockout, 2FA Owner, proteksi endpoint sensitif `401`/`403`).
+  - **Tahap 07–08:** pairing perangkat, SignalR Hub, dan `CommandDispatcher` idempoten (memakai `PowerCommandPolicy` / `DeviceCommand.FromServerCommand`).
+  - **Tahap 11:** penanganan kelas PC tanpa tarif (mis. `Console`) agar `StartSession`/`MoveSession` menolak lebih awal dan `EndSession` tetap dapat menutup sesi secara aman.
+  - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2).
+
+Build .NET Debug dan Release lulus tanpa warning. Seluruh 244 tes .NET lulus (0 gagal, 0 dilewati); filter `Category!=Postgres` (242/242) dan `Category=Postgres` (2/2) lulus. Coverlet mencatat cakupan baris `Server.Pricing` 97,06% dan `Server.Api` 70,91%. Lint, build, dan kedua tes Web juga lulus. Uji jalan lokal nyata pada `https://localhost:5443` dan `http://localhost:5080` berhasil.
