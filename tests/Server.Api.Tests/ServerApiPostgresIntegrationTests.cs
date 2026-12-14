@@ -4,7 +4,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,11 +16,15 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Server.Api.Modules.Auth;
 using Server.Api.Modules.Devices;
+using Server.Core.Devices;
 using Server.Data;
 using Server.Data.Seeding;
 using Server.Pricing;
 using Shared;
+using Shared.Protocol;
 using Testcontainers.PostgreSql;
+using AuthLoginRequest = Server.Api.Modules.Auth.LoginRequest;
+using LockCommand = Shared.Protocol.Lock;
 
 namespace Server.Api.Tests;
 
@@ -205,7 +212,7 @@ public sealed class ServerApiPostgresIntegrationTests
             HandleCookies = true,
         });
         var opCsrf = await GetCsrfAsync(opClient);
-        (await PostWithCsrfAsync(opClient, "/api/auth/login", new LoginRequest("pgoperator", "PgOper!123"), opCsrf))
+        (await PostWithCsrfAsync(opClient, "/api/auth/login", new AuthLoginRequest("pgoperator", "PgOper!123"), opCsrf))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await opClient.GetAsync("/api/users")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
@@ -321,6 +328,131 @@ public sealed class ServerApiPostgresIntegrationTests
         var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
         var actions = await db.AuditLogs.AsNoTracking().Select(a => a.Action).ToListAsync();
         actions.Should().Contain(["device_groups.created", "devices.pairing_token_created", "devices.paired", "devices.revoked"]);
+    }
+
+    [ApiDockerFact]
+    public async Task SignalRClientHubAndCommandDispatcherWorkOnPostgreSql()
+    {
+        await using var container = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await container.StartAsync();
+
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 22, 40, 0, TimeSpan.Zero));
+        var totp = new TotpService();
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(Environments.Production);
+            builder.UseSetting("Database:Provider", DatabaseOptions.PostgresProvider);
+            builder.UseSetting("Database:ConnectionString", container.GetConnectionString());
+            builder.UseSetting("Server:CafeName", "Cakra PG SignalR");
+            builder.UseSetting("Server:ConfigureKestrelEndpoints", "false");
+            builder.UseSetting("Server:EnableHttpsRedirection", "false");
+            builder.UseSetting("Server:EnableFileLogging", "false");
+            builder.UseSetting("Server:UseEphemeralDataProtectionKeys", "true");
+            builder.UseSetting("Server:AutoMigrate", "true");
+            builder.UseSetting("Server:SeedDefaultData", "true");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+            });
+        });
+
+        using var ownerClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+
+        // Setup verified Owner.
+        var csrf1 = await GetCsrfAsync(ownerClient);
+        (await PostWithCsrfAsync(ownerClient, "/api/setup/owner", new SetupOwnerRequest("pgowner", "PgOwner!123"), csrf1))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var csrfAuth = await GetCsrfAsync(ownerClient);
+        var twoFaRes = await PostWithCsrfAsync(ownerClient, "/api/auth/2fa/setup", new { }, csrfAuth);
+        using var twoFaDoc = JsonDocument.Parse(await twoFaRes.Content.ReadAsStringAsync());
+        var secret = twoFaDoc.RootElement.GetProperty("manualSecret").GetString()!;
+        var code = totp.ComputeCodeBase32(secret, clock.GetUtcNow());
+        (await PostWithCsrfAsync(ownerClient, "/api/auth/2fa/verify", new TwoFactorVerifyRequest(code), csrfAuth))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        csrfAuth = await GetCsrfAsync(ownerClient);
+
+        // Pair one device on PostgreSQL.
+        var tokenRes = await PostWithCsrfAsync(
+            ownerClient,
+            "/api/pairing-tokens",
+            new CreatePairingTokenRequest(MaxUses: 1, ExpiresInHours: 24, Label: "PG SignalR"),
+            csrfAuth);
+        tokenRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var tokenDoc = JsonDocument.Parse(await tokenRes.Content.ReadAsStringAsync());
+        var plaintextToken = tokenDoc.RootElement.GetProperty("plaintextToken").GetString()!;
+
+        using var anonClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+        });
+        var pairRes = await anonClient.PostAsJsonAsync(
+            "/api/devices/pair",
+            new PairDeviceRequest(plaintextToken, "AA:BB:CC:DD:EE:99", "PG-PC-SIGNALR", "1.0.0", "PG-FP-SIGNALR"));
+        pairRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var paired = (await pairRes.Content.ReadFromJsonAsync<PairDeviceResponse>())!;
+
+        // Connect SignalR client hub with "Device" header over WebSockets against TestServer.
+        var authHeader = $"Device {paired.DeviceId:D}:{paired.DeviceSecret}";
+        await using var clientHub = new HubConnectionBuilder()
+            .WithUrl(new Uri($"https://localhost{ProtocolConstants.HubRoute}"), options =>
+            {
+                options.Transports = HttpTransportType.WebSockets;
+                options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                options.Headers["Authorization"] = authHeader;
+                options.WebSocketFactory = async (context, cancellationToken) =>
+                {
+                    var wsClient = factory.Server.CreateWebSocketClient();
+                    wsClient.ConfigureRequest = req => req.Headers.Append("Authorization", authHeader);
+                    return await wsClient.ConnectAsync(context.Uri, cancellationToken);
+                };
+            })
+            .Build();
+
+        clientHub.On<LockCommand>(nameof(IClientCallbacks.Lock), async cmd =>
+        {
+            await clientHub.InvokeAsync(nameof(IClientHub.CommandAck), new CommandAck(cmd.CommandId, true, null));
+        });
+
+        await clientHub.StartAsync();
+        await clientHub.InvokeAsync(
+            nameof(IClientHub.Hello),
+            new Hello(paired.DeviceId, "1.0.0", "PG-PC-SIGNALR", "AA:BB:CC:DD:EE:99"));
+
+        var reply = await clientHub.InvokeAsync<HeartbeatReply>(
+            nameof(IClientHub.Heartbeat),
+            new Heartbeat(paired.DeviceId, ClientSessionState.Locked, 42_000));
+        reply.ServerTimeUtc.Should().Be(clock.GetUtcNow());
+
+        // Dispatch REST Lock command and verify ACK + PostgreSQL persistence.
+        var commandId = Guid.CreateVersion7();
+        var cmdRes = await PostWithCsrfAsync(
+            ownerClient,
+            $"/api/devices/{paired.DeviceId:D}/commands/lock",
+            new DeviceCommandRequest(commandId),
+            csrfAuth);
+        cmdRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cmdBody = (await cmdRes.Content.ReadFromJsonAsync<DeviceCommandDeliveryResult>())!;
+        cmdBody.CommandId.Should().Be(commandId);
+        cmdBody.Status.Should().Be(CommandStatus.Acked);
+        cmdBody.Attempts.Should().Be(1);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var persistedCommand = await db.Commands.AsNoTracking().SingleAsync(c => c.Id == commandId);
+        persistedCommand.Status.Should().Be(CommandStatus.Acked);
+        persistedCommand.Attempts.Should().Be(1);
+        persistedCommand.AckedAt.Should().Be(clock.GetUtcNow());
+
+        var actions = await db.AuditLogs.AsNoTracking().Select(a => a.Action).ToListAsync();
+        actions.Should().Contain("devices.command_issued");
     }
 
     private static async Task<string> GetCsrfAsync(HttpClient client)
