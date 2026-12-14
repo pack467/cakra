@@ -60,6 +60,21 @@ public class PricingBoundaryTests
     }
 
     [Fact]
+    public void APrepaidPackageIsNotBlockedByAMinimumChargeBelowWalletBalance()
+    {
+        var package = new Package(3, 0, "Paket 3 jam", TimeSpan.FromHours(3), Money.FromRupiah(12_000));
+        var context = Flat(6_000, new MinimumCharge(2, 0, Money.FromRupiah(2_000))) with
+        {
+            ActivePackage = new PackageActivation(package, Now, AlreadyPaid: true),
+        };
+
+        var result = Engine.RemainingFor(context, Money.FromRupiah(1_000), Now);
+
+        Assert.Equal(TimeSpan.FromHours(3), result.Duration);
+        Assert.False(result.IsUnlimited);
+    }
+
+    [Fact]
     public void APositiveMinimumChargeStopsUsageBelowTheMinimumBalance()
     {
         var context = Flat(6_000, new MinimumCharge(2, 0, Money.FromRupiah(500)));

@@ -17,7 +17,8 @@ public interface IPricingEngine
     /// expiration, and contributes one flat price if the session overlaps it. A prepaid package contributes
     /// zero. Member and then coupon discounts apply to the charge, with the amount payable after each
     /// percentage discount rounded down. Coupon eligibility is evaluated at the session start. The minimum
-    /// charge applies last. A zero-duration session costs zero.
+    /// charge applies last when there is billable duration outside any active package. A zero-duration session
+    /// or a session fully covered by a prepaid package costs zero.
     /// </remarks>
     [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords",
         Justification = "The pricing contract specifies the parameter name end.")]

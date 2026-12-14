@@ -111,7 +111,8 @@ public sealed class PricingEngine : IPricingEngine
 
             var overlap = GetPackageOverlap(end);
             var packageCost = overlap?.Window.Price ?? 0;
-            var billedTicks = RoundDuration((end - start).Ticks - (overlap?.DurationTicks ?? 0));
+            var outsideTicks = (end - start).Ticks - (overlap?.DurationTicks ?? 0);
+            var billedTicks = RoundDuration(outsideTicks);
 
             // Carry fractional rupiah across every band so only the combined hourly charge rounds up.
             Int128 hourlyNumerator = 0;
@@ -157,7 +158,7 @@ public sealed class PricingEngine : IPricingEngine
                 total = afterDiscount;
             }
 
-            if (minimum is { } floor && total < floor.Amount.Rupiah)
+            if (outsideTicks > 0 && minimum is { } floor && total < floor.Amount.Rupiah)
             {
                 lines?.Add(new QuoteLine(null, null, null, Money.FromRupiah(floor.Amount.Rupiah - total), Money.Zero, floor));
                 total = floor.Amount.Rupiah;

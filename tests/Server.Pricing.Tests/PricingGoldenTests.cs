@@ -259,6 +259,29 @@ public class PricingGoldenTests
         AssertQuote(context, Noon, Noon.AddSeconds(seconds), expected);
     }
 
+    [Theory]
+    [InlineData(60, 2_000, 0L)]
+    [InlineData(180, 2_000, 0L)]
+    [InlineData(190, 2_000, 2_000L)]
+    [InlineData(240, 2_000, 6_000L)]
+    [InlineData(240, 8_000, 8_000L)]
+    public void MinimumChargeOnlyAppliesToDurationOutsideAPrepaidPackage(
+        int sessionMinutes, long minimumRupiah, long expectedRupiah)
+    {
+        var package = new Package(3, 0, "Paket 3 jam", TimeSpan.FromHours(3), Rupiah(12_000));
+        var minimum = new MinimumCharge(2, 0, Rupiah(minimumRupiah));
+        var context = Flat(6_000, minimum) with
+        {
+            ActivePackage = new PackageActivation(package, Noon, AlreadyPaid: true),
+        };
+
+        var quote = AssertQuote(context, Noon, Noon.AddMinutes(sessionMinutes), expectedRupiah);
+        if (sessionMinutes <= 180)
+        {
+            Assert.DoesNotContain(minimum, quote.AppliedRules);
+        }
+    }
+
     [Fact]
     public void DiscountsApplyAfterPackageCostAndHourlyOverageAreCombined()
     {
