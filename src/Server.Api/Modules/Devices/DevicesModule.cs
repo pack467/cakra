@@ -58,6 +58,8 @@ public static class DevicesModule
         ArgumentNullException.ThrowIfNull(endpoints);
 
         endpoints.MapPairingEndpoints();
+        endpoints.MapDeviceGroupEndpoints();
+        endpoints.MapDeviceManagementEndpoints();
 
         return endpoints;
     }

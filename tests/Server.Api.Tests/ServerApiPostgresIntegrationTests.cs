@@ -12,7 +12,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Server.Api.Modules.Auth;
+using Server.Api.Modules.Devices;
 using Server.Data;
+using Server.Data.Seeding;
+using Server.Pricing;
 using Shared;
 using Testcontainers.PostgreSql;
 
@@ -211,6 +214,113 @@ public sealed class ServerApiPostgresIntegrationTests
         var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
         var actions = await db.AuditLogs.AsNoTracking().Select(a => a.Action).ToListAsync();
         actions.Should().Contain(["auth.setup_owner", "auth.2fa_enabled", "users.created", "auth.login_succeeded"]);
+    }
+
+    [ApiDockerFact]
+    public async Task DevicesPairingAuthCloneDetectionAndRevokeWorkOnPostgreSql()
+    {
+        await using var container = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        await container.StartAsync();
+
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 21, 45, 0, TimeSpan.Zero));
+        var totp = new TotpService();
+
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(Environments.Production);
+            builder.UseSetting("Database:Provider", DatabaseOptions.PostgresProvider);
+            builder.UseSetting("Database:ConnectionString", container.GetConnectionString());
+            builder.UseSetting("Server:CafeName", "Cakra PG Devices");
+            builder.UseSetting("Server:ConfigureKestrelEndpoints", "false");
+            builder.UseSetting("Server:EnableHttpsRedirection", "false");
+            builder.UseSetting("Server:EnableFileLogging", "false");
+            builder.UseSetting("Server:UseEphemeralDataProtectionKeys", "true");
+            builder.UseSetting("Server:AutoMigrate", "true");
+            builder.UseSetting("Server:SeedDefaultData", "true");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+            });
+        });
+
+        using var ownerClient = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+            HandleCookies = true,
+        });
+
+        // Setup verified Owner.
+        var csrf1 = await GetCsrfAsync(ownerClient);
+        (await PostWithCsrfAsync(ownerClient, "/api/setup/owner", new SetupOwnerRequest("pgowner", "PgOwner!123"), csrf1))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var csrfAuth = await GetCsrfAsync(ownerClient);
+        var twoFaRes = await PostWithCsrfAsync(ownerClient, "/api/auth/2fa/setup", new { }, csrfAuth);
+        using var twoFaDoc = JsonDocument.Parse(await twoFaRes.Content.ReadAsStringAsync());
+        var secret = twoFaDoc.RootElement.GetProperty("manualSecret").GetString()!;
+        var code = totp.ComputeCodeBase32(secret, clock.GetUtcNow());
+        (await PostWithCsrfAsync(ownerClient, "/api/auth/2fa/verify", new TwoFactorVerifyRequest(code), csrfAuth))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Create VIP group and multi-use pairing token on PostgreSQL.
+        var groupRes = await PostWithCsrfAsync(
+            ownerClient,
+            "/api/device-groups",
+            new CreateDeviceGroupRequest("PG VIP", PcClass.VIP, BillingDataSeeder.DefaultPricingProfileId),
+            csrfAuth);
+        groupRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        var group = (await groupRes.Content.ReadFromJsonAsync<DeviceGroupResponse>())!;
+
+        var tokenRes = await PostWithCsrfAsync(
+            ownerClient,
+            "/api/pairing-tokens",
+            new CreatePairingTokenRequest(MaxUses: 2, ExpiresInHours: 24, Label: "PG Batch", DefaultGroupId: group.Id),
+            csrfAuth);
+        tokenRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var tokenDoc = JsonDocument.Parse(await tokenRes.Content.ReadAsStringAsync());
+        var plaintextToken = tokenDoc.RootElement.GetProperty("plaintextToken").GetString()!;
+
+        // Pair original PC and cloned PC (same fingerprint, different MAC).
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false,
+        });
+        var pair1Res = await client.PostAsJsonAsync(
+            "/api/devices/pair",
+            new PairDeviceRequest(plaintextToken, "AA:BB:CC:DD:EE:10", "PG-PC-01", "1.0.0", "PG-FP-SHARED"));
+        pair1Res.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pair1 = (await pair1Res.Content.ReadFromJsonAsync<PairDeviceResponse>())!;
+
+        var pair2Res = await client.PostAsJsonAsync(
+            "/api/devices/pair",
+            new PairDeviceRequest(plaintextToken, "AA:BB:CC:DD:EE:20", "PG-PC-01", "1.0.0", "PG-FP-SHARED"));
+        pair2Res.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pair2 = (await pair2Res.Content.ReadFromJsonAsync<PairDeviceResponse>())!;
+        pair2.DeviceId.Should().NotBe(pair1.DeviceId);
+        pair2.CloneDetected.Should().BeTrue();
+
+        // Authenticate via "Device" scheme, then revoke and verify 401.
+        using (var authReq = new HttpRequestMessage(HttpMethod.Get, "/api/devices/me"))
+        {
+            authReq.Headers.TryAddWithoutValidation("Authorization", $"Device {pair1.DeviceId:D}:{pair1.DeviceSecret}");
+            (await client.SendAsync(authReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await PostWithCsrfAsync(ownerClient, $"/api/devices/{pair1.DeviceId:D}/revoke", new { }, csrfAuth))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var postRevokeReq = new HttpRequestMessage(HttpMethod.Get, "/api/devices/me"))
+        {
+            postRevokeReq.Headers.TryAddWithoutValidation("Authorization", $"Device {pair1.DeviceId:D}:{pair1.DeviceSecret}");
+            (await client.SendAsync(postRevokeReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BillingDbContext>();
+        var actions = await db.AuditLogs.AsNoTracking().Select(a => a.Action).ToListAsync();
+        actions.Should().Contain(["device_groups.created", "devices.pairing_token_created", "devices.paired", "devices.revoked"]);
     }
 
     private static async Task<string> GetCsrfAsync(HttpClient client)
