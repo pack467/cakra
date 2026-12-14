@@ -20,7 +20,8 @@ public sealed class ApiAntiforgeryMiddleware
         ArgumentNullException.ThrowIfNull(context);
 
         if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
-            && !IsSafeMethod(context.Request.Method))
+            && !IsSafeMethod(context.Request.Method)
+            && !IsCsrfExemptRequest(context))
         {
             var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
             try
@@ -57,4 +58,8 @@ public sealed class ApiAntiforgeryMiddleware
         || HttpMethods.IsHead(method)
         || HttpMethods.IsOptions(method)
         || HttpMethods.IsTrace(method);
+
+    private static bool IsCsrfExemptRequest(HttpContext context) =>
+        HttpMethods.IsPost(context.Request.Method)
+        && context.Request.Path.Equals("/api/devices/pair", StringComparison.OrdinalIgnoreCase);
 }

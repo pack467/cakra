@@ -16,6 +16,8 @@ public sealed class ServerOptions
     public const int DefaultOfflineGraceMinutes = 10;
     public const int DefaultLoginRateLimitPermitLimit = 20;
     public const int DefaultLoginRateLimitWindowSeconds = 60;
+    public const int DefaultPairRateLimitPermitLimit = 15;
+    public const int DefaultPairRateLimitWindowSeconds = 60;
 
     public string CafeName { get; set; } = "Cakra Net";
 
@@ -42,6 +44,12 @@ public sealed class ServerOptions
     public int LoginRateLimitPermitLimit { get; set; } = DefaultLoginRateLimitPermitLimit;
 
     public int LoginRateLimitWindowSeconds { get; set; } = DefaultLoginRateLimitWindowSeconds;
+
+    public int PairRateLimitPermitLimit { get; set; } = DefaultPairRateLimitPermitLimit;
+
+    public int PairRateLimitWindowSeconds { get; set; } = DefaultPairRateLimitWindowSeconds;
+
+    public string? CertificateThumbprint { get; set; }
 
     public bool EnableFileLogging { get; set; } = true;
 

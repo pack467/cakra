@@ -33,6 +33,12 @@ public sealed class ServerOptionsValidator : AbstractValidator<ServerOptions>, I
 
         RuleFor(x => x.LoginRateLimitWindowSeconds)
             .InclusiveBetween(1, 3600);
+
+        RuleFor(x => x.PairRateLimitPermitLimit)
+            .InclusiveBetween(1, 1000);
+
+        RuleFor(x => x.PairRateLimitWindowSeconds)
+            .InclusiveBetween(1, 3600);
     }
 
     ValidateOptionsResult IValidateOptions<ServerOptions>.Validate(string? name, ServerOptions options)
