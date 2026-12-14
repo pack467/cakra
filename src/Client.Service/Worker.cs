@@ -1,7 +1,127 @@
+using Client.Service.Commands;
+using Client.Service.Configuration;
+using Client.Service.Connection;
+using Client.Service.Ipc;
+using Client.Service.Pairing;
+using Client.Service.Shell;
+using Client.Service.State;
+using Microsoft.Extensions.Logging;
+using Shared;
+using Shared.Protocol;
+
 namespace Client.Service;
 
-internal sealed class Worker : BackgroundService
+internal sealed partial class Worker : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
+    private readonly ClientConfigStore configStore;
+    private readonly PairingCoordinator pairingCoordinator;
+    private readonly SessionStateMachine stateMachine;
+    private readonly OfflinePolicyController offlinePolicy;
+    private readonly ServerConnection serverConnection;
+    private readonly ICommandExecutor commandExecutor;
+    private readonly IShellIpcServer shellIpc;
+    private readonly ShellWatchdog shellWatchdog;
+    private readonly ILogger<Worker> logger;
+
+    public Worker(
+        ClientConfigStore configStore,
+        PairingCoordinator pairingCoordinator,
+        SessionStateMachine stateMachine,
+        OfflinePolicyController offlinePolicy,
+        ServerConnection serverConnection,
+        ICommandExecutor commandExecutor,
+        IShellIpcServer shellIpc,
+        ShellWatchdog shellWatchdog,
+        ILogger<Worker> logger)
+    {
+        ArgumentNullException.ThrowIfNull(configStore);
+        ArgumentNullException.ThrowIfNull(pairingCoordinator);
+        ArgumentNullException.ThrowIfNull(stateMachine);
+        ArgumentNullException.ThrowIfNull(offlinePolicy);
+        ArgumentNullException.ThrowIfNull(serverConnection);
+        ArgumentNullException.ThrowIfNull(commandExecutor);
+        ArgumentNullException.ThrowIfNull(shellIpc);
+        ArgumentNullException.ThrowIfNull(shellWatchdog);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        this.configStore = configStore;
+        this.pairingCoordinator = pairingCoordinator;
+        this.stateMachine = stateMachine;
+        this.offlinePolicy = offlinePolicy;
+        this.serverConnection = serverConnection;
+        this.commandExecutor = commandExecutor;
+        this.shellIpc = shellIpc;
+        this.shellWatchdog = shellWatchdog;
+        this.logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        LogServiceStarting(logger, configStore.DataDirectory);
+
+        stateMachine.StateChanged += OnStateChanged;
+        shellIpc.LoginRequested += OnShellLoginRequestedAsync;
+        shellIpc.LogoutRequested += OnShellLogoutRequestedAsync;
+
+        try
+        {
+            stateMachine.TryTransition(ClientSessionState.Locked, "service_boot_complete");
+
+            var ipcTask = shellIpc.RunAsync(stoppingToken);
+            var watchdogTask = shellWatchdog.RunAsync(stoppingToken);
+
+            var credentials = await pairingCoordinator.EnsurePairedAsync(stoppingToken).ConfigureAwait(false);
+
+            var persistedConfig = await configStore.LoadConfigAsync(stoppingToken).ConfigureAwait(false);
+            offlinePolicy.ApplyPolicy(persistedConfig.OfflinePolicy, persistedConfig.OfflineGraceMinutes);
+
+            var connectionTask = serverConnection.RunAsync(credentials, commandExecutor, stoppingToken);
+
+            await Task.WhenAll(ipcTask, watchdogTask, connectionTask).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            LogServiceStopping(logger);
+        }
+        finally
+        {
+            stateMachine.StateChanged -= OnStateChanged;
+            shellIpc.LoginRequested -= OnShellLoginRequestedAsync;
+            shellIpc.LogoutRequested -= OnShellLogoutRequestedAsync;
+        }
+    }
+
+    private void OnStateChanged(object? sender, SessionStateChangedEventArgs e)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await shellIpc
+                    .SendStateChangedAsync(e.NewState, e.PreviousState, e.Reason, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LogStatePushFailed(logger, e.NewState, ex);
+            }
+        });
+    }
+
+    private async Task OnShellLoginRequestedAsync(LoginRequestIpcPayload payload, CancellationToken cancellationToken) =>
+        _ = await serverConnection
+            .SendLoginRequestAsync(new LoginRequest(payload.Username, payload.Pin), cancellationToken)
+            .ConfigureAwait(false);
+
+    private Task OnShellLogoutRequestedAsync(CancellationToken cancellationToken) =>
+        serverConnection.SendLogoutRequestAsync(new LogoutRequest(), cancellationToken);
+
+    [LoggerMessage(EventId = 9100, Level = LogLevel.Information, Message = "Cakra Client.Service starting (DataDirectory={DataDirectory}).")]
+    private static partial void LogServiceStarting(ILogger logger, string dataDirectory);
+
+    [LoggerMessage(EventId = 9101, Level = LogLevel.Information, Message = "Cakra Client.Service stopping gracefully.")]
+    private static partial void LogServiceStopping(ILogger logger);
+
+    [LoggerMessage(EventId = 9102, Level = LogLevel.Debug, Message = "Failed forwarding StateChanged({State}) to Shell IPC.")]
+    private static partial void LogStatePushFailed(ILogger logger, ClientSessionState state, Exception exception);
 }

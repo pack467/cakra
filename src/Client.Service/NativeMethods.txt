@@ -1,0 +1,12 @@
+WTSGetActiveConsoleSessionId
+WTSQueryUserToken
+DuplicateTokenEx
+CreateEnvironmentBlock
+DestroyEnvironmentBlock
+CreateProcessAsUser
+CloseHandle
+OpenProcessToken
+LookupPrivilegeValue
+AdjustTokenPrivileges
+InitiateSystemShutdownEx
+SE_SHUTDOWN_NAME
