@@ -106,6 +106,8 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
             return Task.CompletedTask;
         };
         await clientHub.StartAsync();
+        var registry = factory.Services.GetRequiredService<ConnectionRegistry>();
+        await WaitForPredicateAsync(() => registry.IsConnected(paired.DeviceId));
 
         // Revoke active device via dashboard endpoint.
         var revokeRes = await ownerSession.PostJsonAsync($"/api/devices/{paired.DeviceId:D}/revoke", new { });
@@ -292,6 +294,7 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
 
         var clientHub2 = BuildClientHubConnection(factory, $"Device {paired.DeviceId:D}:{paired.DeviceSecret}");
         await clientHub2.StartAsync();
+        await WaitForPredicateAsync(() => registry.IsConnected(paired.DeviceId));
         // Advance another 6 seconds (16s since first disconnect) -> grace was cancelled, still NOT Offline!
         clock.Advance(TimeSpan.FromSeconds(6));
         statusEvents.Should().NotContain(e => e.Status == DeviceStatus.Offline);
@@ -361,6 +364,8 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
         });
 
         await clientHub.StartAsync();
+        var registry = factory.Services.GetRequiredService<ConnectionRegistry>();
+        await WaitForPredicateAsync(() => registry.IsConnected(paired.DeviceId));
 
         // 1. Lock (with empty body, simulating curl without JSON body).
         var lockRes = await operatorSession.PostEmptyAsync($"/api/devices/{paired.DeviceId:D}/commands/lock");
@@ -449,6 +454,8 @@ public sealed class SignalRAndCommandsIntegrationTests : IAsyncLifetime
             await clientHub.InvokeAsync(nameof(IClientHub.CommandAck), new CommandAck(cmd.CommandId, true, null));
         });
         await clientHub.StartAsync();
+        var registry = factory.Services.GetRequiredService<ConnectionRegistry>();
+        await WaitForPredicateAsync(() => registry.IsConnected(paired.DeviceId));
 
         var commandId = Guid.CreateVersion7();
         var postTask = ownerSession.PostJsonAsync(
