@@ -51,7 +51,7 @@ function createDefaultDashboardHubClient(): DashboardHubClient {
       connection = new HubConnectionBuilder()
         .withUrl('/hubs/dashboard')
         .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-        .configureLogging(LogLevel.Warning)
+        .configureLogging(import.meta.env.MODE === 'test' ? LogLevel.None : LogLevel.Warning)
         .build()
 
       connection.on('DeviceStatusChanged', handlers.onDeviceStatusChanged)
