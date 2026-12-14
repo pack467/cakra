@@ -18,17 +18,20 @@ namespace Server.Data.Tests;
 
 internal sealed class DockerFactAttribute : FactAttribute
 {
-    private static readonly Lazy<bool> DockerAvailable = new(CheckDockerDaemon);
+    private static readonly Lazy<bool> LinuxDockerAvailable = new(CheckLinuxDockerDaemon);
 
     public DockerFactAttribute()
     {
-        if (!DockerAvailable.Value)
+        if (!LinuxDockerAvailable.Value)
         {
-            Skip = "Docker daemon is not running; PostgreSQL Testcontainers integration tests are skipped automatically.";
+            Skip = "Linux Docker daemon is not available (OSType != linux); PostgreSQL Testcontainers integration tests are skipped automatically.";
         }
     }
 
-    private static bool CheckDockerDaemon()
+    internal static bool IsLinuxDockerDaemonOutput(int exitCode, string? standardOutput) =>
+        exitCode == 0 && string.Equals(standardOutput?.Trim(), "linux", StringComparison.OrdinalIgnoreCase);
+
+    private static bool CheckLinuxDockerDaemon()
     {
         try
         {
@@ -37,7 +40,7 @@ internal sealed class DockerFactAttribute : FactAttribute
                 StartInfo = new ProcessStartInfo
                 {
                     FileName = "docker",
-                    Arguments = "info --format {{.ServerVersion}}",
+                    Arguments = "info --format \"{{.OSType}}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -50,6 +53,7 @@ internal sealed class DockerFactAttribute : FactAttribute
                 return false;
             }
 
+            var outputTask = process.StandardOutput.ReadToEndAsync();
             if (!process.WaitForExit(3000))
             {
                 try
@@ -63,7 +67,8 @@ internal sealed class DockerFactAttribute : FactAttribute
                 return false;
             }
 
-            return process.ExitCode == 0;
+            var output = outputTask.GetAwaiter().GetResult();
+            return IsLinuxDockerDaemonOutput(process.ExitCode, output);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -109,8 +114,35 @@ public sealed class PostgresModelTests
         sql.Should().ContainEquivalentOf("SUM(amount)");
         sql.Should().Contain("ledger_entries");
     }
+
+    [Fact]
+    public void PostgresIntegrationTestsCarryPostgresCategoryTraitForCiFiltering()
+    {
+        var traits = typeof(PostgresIntegrationTests)
+            .GetCustomAttributesData()
+            .Where(a => a.AttributeType == typeof(TraitAttribute))
+            .Select(a => (
+                Key: a.ConstructorArguments[0].Value as string,
+                Value: a.ConstructorArguments[1].Value as string))
+            .ToList();
+
+        traits.Should().Contain(("Category", "Postgres"));
+    }
+
+    [Theory]
+    [InlineData(0, "linux\n", true)]
+    [InlineData(0, "LINUX\r\n", true)]
+    [InlineData(0, "windows\r\n", false)]
+    [InlineData(1, "linux\n", false)]
+    [InlineData(0, "", false)]
+    [InlineData(0, null, false)]
+    public void DockerGuardAcceptsOnlyLinuxOsType(int exitCode, string? output, bool expected)
+    {
+        DockerFactAttribute.IsLinuxDockerDaemonOutput(exitCode, output).Should().Be(expected);
+    }
 }
 
+[Trait("Category", "Postgres")]
 public sealed class PostgresIntegrationTests
 {
     [DockerFact]

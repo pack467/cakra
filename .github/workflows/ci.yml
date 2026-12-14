@@ -22,12 +22,34 @@ jobs:
       - run: dotnet build Billing.sln --configuration Release --no-restore
       - name: Test .NET
         id: tests
-        run: dotnet test Billing.sln --configuration Release --no-build --logger trx
+        run: dotnet test Billing.sln --configuration Release --no-build --filter "Category!=Postgres" --logger trx
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         with:
           name: dotnet-test-results
           path: tests/**/TestResults/*.trx
+          if-no-files-found: error
+
+  postgres:
+    name: PostgreSQL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore tests/Server.Data.Tests/Server.Data.Tests.csproj
+      - run: dotnet build tests/Server.Data.Tests/Server.Data.Tests.csproj --configuration Release --no-restore
+      - name: Test PostgreSQL
+        id: tests
+        run: dotnet test tests/Server.Data.Tests/Server.Data.Tests.csproj --configuration Release --no-build --filter "Category=Postgres" --logger trx
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        with:
+          name: postgres-test-results
+          path: tests/Server.Data.Tests/TestResults/*.trx
           if-no-files-found: error
 
   web:
