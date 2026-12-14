@@ -177,6 +177,7 @@ static string? ResolveWebRootPath(IWebHostEnvironment environment)
 
 static bool IsReservedNonSpaPath(PathString path) =>
     path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/hubs", StringComparison.OrdinalIgnoreCase)
     || path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase)
     || path.StartsWithSegments("/openapi", StringComparison.OrdinalIgnoreCase)
     || path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase);

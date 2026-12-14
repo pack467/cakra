@@ -1,11 +1,13 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Server.Api.Configuration;
+using Shared.Protocol;
 
 namespace Server.Api.Modules.Devices;
 
@@ -15,10 +17,17 @@ public static class DevicesModule
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddSignalR();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<PairingCoordinator>();
-        services.TryAddSingleton<IDeviceSessionTerminator, NoOpDeviceSessionTerminator>();
+        services.AddSingleton<ConnectionRegistry>();
+        services.AddSingleton<IDashboardNotifier, DashboardNotifier>();
+        services.TryAddSingleton<ICommandDispatcher, NoOpCommandDispatcher>();
+        services.TryAddSingleton<IDeviceSessionTerminator, SignalRDeviceSessionTerminator>();
         services.AddSingleton<IServerCertificateThumbprintProvider, ServerCertificateThumbprintProvider>();
+
+        services.AddSingleton<DeviceWatchdog>();
+        services.AddHostedService(sp => sp.GetRequiredService<DeviceWatchdog>());
 
         // Register "Device" authentication scheme without changing the default "Cookies" scheme.
         services
@@ -56,6 +65,9 @@ public static class DevicesModule
     public static IEndpointRouteBuilder MapDevicesEndpoints(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
+
+        endpoints.MapHub<ClientHub>(ProtocolConstants.HubRoute);
+        endpoints.MapHub<DashboardHub>(DeviceConstants.DashboardHubRoute);
 
         endpoints.MapPairingEndpoints();
         endpoints.MapDeviceGroupEndpoints();
