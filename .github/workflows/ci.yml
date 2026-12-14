@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    name: .NET
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore Billing.sln
+      - run: dotnet build Billing.sln --configuration Release --no-restore
+      - name: Test .NET
+        id: tests
+        run: dotnet test Billing.sln --configuration Release --no-build --logger trx
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        with:
+          name: dotnet-test-results
+          path: tests/**/TestResults/*.trx
+          if-no-files-found: error
+
+  web:
+    name: Web
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src/Web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: src/Web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - name: Test Web
+        id: tests
+        run: npm test -- --reporter=default --reporter=junit --outputFile=test-results/web.junit.xml
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        with:
+          name: web-test-results
+          path: src/Web/test-results/web.junit.xml
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+{
+  "greeting": "Halo",
+  "languageLabel": "Bahasa",
+  "languages": {
+    "id": "Bahasa Indonesia",
+    "en": "English"
+  }
+}

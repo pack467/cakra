@@ -1,0 +1,24 @@
+# .NET
+[Bb]in/
+[Oo]bj/
+TestResults/
+artifacts/
+.vs/
+*.user
+*.suo
+
+# Database lokal dan berkas OS
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+Thumbs.db
+
+# Node dan Vite
+node_modules/
+dist/
+coverage/
+test-results/
+*.tsbuildinfo
+*.local
+npm-debug.log*
