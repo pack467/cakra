@@ -1,0 +1,19 @@
+<Window x:Class="Client.Shell.Windows.CurtainWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cakra Lock Curtain"
+        Background="#0F172A"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True">
+  <Grid>
+    <TextBlock Text="Cakra Net"
+               Foreground="#334155"
+               FontSize="28"
+               FontWeight="SemiBold"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center" />
+  </Grid>
+</Window>

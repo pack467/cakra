@@ -38,13 +38,17 @@ public sealed class PipeAndBridgeTests : IDisposable
     public void ShellOptionsParsesCliAndEnvAndThemeCacheRoundTrips()
     {
         var opts = ShellOptions.Parse(
-            ["--pipe", "Billing.Shell.Custom", "--dev", "--windowed", "--dev-url", "http://localhost:5173"],
+            ["--pipe=Billing.Shell.Custom", "--dev", "--windowed", "--dev-url", "http://localhost:5173", "--user-data-dir=C:\\tmp\\wv2", "--theme-cache=C:\\tmp\\t.json", "--log-file=C:\\tmp\\s.log"],
             new Dictionary<string, string?>());
 
         opts.PipeName.Should().Be("Billing.Shell.Custom");
         opts.DevMode.Should().BeTrue();
         opts.Windowed.Should().BeTrue();
         opts.DevWebServerUrl.Should().Be("http://localhost:5173");
+        opts.UserDataDirectory.Should().Be("C:\\tmp\\wv2");
+        opts.ThemeCachePath.Should().Be("C:\\tmp\\t.json");
+        opts.LogFilePath.Should().Be("C:\\tmp\\s.log");
+        new SubmitLoginWebPayload("user", "9999").ToString().Should().NotContain("9999");
 
         var envOpts = ShellOptions.Parse(
             [],
