@@ -151,3 +151,14 @@ public sealed record DeviceResponse(
 public sealed record UpdateDeviceRequest(
     string Name,
     Guid? GroupId);
+
+public sealed record DeviceCommandRequest(
+    Guid? CommandId = null);
+
+public sealed record DeviceMessageCommandRequest(
+    string Text,
+    Guid? CommandId = null);
+
+public sealed record DevicePowerCommandRequest(
+    int DelaySeconds = 10,
+    Guid? CommandId = null);

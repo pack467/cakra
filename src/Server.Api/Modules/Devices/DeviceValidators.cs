@@ -1,4 +1,5 @@
 using FluentValidation;
+using Server.Core.Devices;
 
 namespace Server.Api.Modules.Devices;
 
@@ -82,5 +83,43 @@ public sealed class UpdateDeviceRequestValidator : AbstractValidator<UpdateDevic
             .NotEmpty()
             .Must(name => !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= 100)
             .WithMessage("Device name must be between 1 and 100 characters.");
+    }
+}
+
+public sealed class DeviceCommandRequestValidator : AbstractValidator<DeviceCommandRequest>
+{
+    public DeviceCommandRequestValidator()
+    {
+        RuleFor(x => x.CommandId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithMessage("CommandId cannot be an empty GUID.");
+    }
+}
+
+public sealed class DeviceMessageCommandRequestValidator : AbstractValidator<DeviceMessageCommandRequest>
+{
+    public DeviceMessageCommandRequestValidator()
+    {
+        RuleFor(x => x.Text)
+            .NotEmpty()
+            .Must(text => !string.IsNullOrWhiteSpace(text) && text.Trim().Length <= 500)
+            .WithMessage("Message text must be between 1 and 500 characters.");
+
+        RuleFor(x => x.CommandId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithMessage("CommandId cannot be an empty GUID.");
+    }
+}
+
+public sealed class DevicePowerCommandRequestValidator : AbstractValidator<DevicePowerCommandRequest>
+{
+    public DevicePowerCommandRequestValidator()
+    {
+        RuleFor(x => x.DelaySeconds)
+            .InclusiveBetween(PowerCommandPolicy.MinDelaySeconds, PowerCommandPolicy.MaxDelaySeconds);
+
+        RuleFor(x => x.CommandId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithMessage("CommandId cannot be an empty GUID.");
     }
 }

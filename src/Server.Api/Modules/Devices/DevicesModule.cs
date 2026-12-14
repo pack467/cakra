@@ -22,7 +22,8 @@ public static class DevicesModule
         services.AddSingleton<PairingCoordinator>();
         services.AddSingleton<ConnectionRegistry>();
         services.AddSingleton<IDashboardNotifier, DashboardNotifier>();
-        services.TryAddSingleton<ICommandDispatcher, NoOpCommandDispatcher>();
+        services.TryAddSingleton<IClientCommandSender, SignalRClientCommandSender>();
+        services.TryAddSingleton<ICommandDispatcher, CommandDispatcher>();
         services.TryAddSingleton<IDeviceSessionTerminator, SignalRDeviceSessionTerminator>();
         services.AddSingleton<IServerCertificateThumbprintProvider, ServerCertificateThumbprintProvider>();
 
@@ -72,6 +73,7 @@ public static class DevicesModule
         endpoints.MapPairingEndpoints();
         endpoints.MapDeviceGroupEndpoints();
         endpoints.MapDeviceManagementEndpoints();
+        endpoints.MapDeviceCommandEndpoints();
 
         return endpoints;
     }
