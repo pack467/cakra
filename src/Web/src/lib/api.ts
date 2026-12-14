@@ -1,6 +1,88 @@
 export type UserRole = 'Operator' | 'Admin' | 'Owner'
 export type PcClass = 'Regular' | 'VIP' | 'Console'
 export type DeviceStatus = 'Offline' | 'Locked' | 'InUse' | 'Expiring' | 'Maintenance' | 'Tamper'
+export type SessionType = 'PrepaidGuest' | 'PostpaidGuest' | 'Member'
+export type SessionStatus = 'Active' | 'Paused' | 'Recovering' | 'Closed'
+export type SessionEndReason = 'Logout' | 'Expired' | 'OperatorClosed' | 'PowerLoss'
+export type PostpaidBillingStatus = 'NotApplicable' | 'PendingPayment' | 'Paid' | 'Waived'
+export type SessionSegmentKind = 'Active' | 'Paused' | 'RecoveryGap'
+
+export interface SessionSegmentItem {
+  id: string
+  sequence: number
+  deviceId: string
+  pcClass: PcClass
+  pricingProfileId: string | null
+  startedAtUtc: string
+  endedAtUtc: string | null
+  isBillable: boolean
+  kind: SessionSegmentKind
+  charged: number
+  notes: string | null
+}
+
+export interface SessionItem {
+  id: string
+  deviceId: string
+  deviceName: string
+  memberId: string | null
+  memberName: string | null
+  type: SessionType
+  status: SessionStatus
+  startedAtUtc: string
+  endedAtUtc: string | null
+  lastSeenAtUtc: string
+  prepaidCredit: number
+  charged: number
+  estimatedTotal: number
+  remainingSeconds: number | null
+  walletBalance: number | null
+  endReason: SessionEndReason | null
+  postpaidStatus: PostpaidBillingStatus
+  pricingAnomalyFlagged: boolean
+  version: number
+  segments: SessionSegmentItem[]
+}
+
+export interface StartSessionPayload {
+  deviceId: string
+  type: SessionType
+  memberId?: string | null
+  prepaidAmount?: number | null
+  durationMinutes?: number | null
+}
+
+export interface ExtendSessionPayload {
+  additionalAmount?: number | null
+  additionalMinutes?: number | null
+}
+
+export interface MemberItem {
+  id: string
+  username: string
+  name: string
+  phone: string | null
+  levelId: string | null
+  levelName: string | null
+  discountPercent: number
+  isActive: boolean
+  balance: number
+  createdAtUtc: string
+}
+
+export type DeviceCommandKind = 'lock' | 'unlock' | 'message' | 'restart' | 'shutdown'
+
+export interface DeviceCommandDeliveryResult {
+  commandId: string
+  deviceId: string
+  type: string
+  status: 'Pending' | 'Acked' | 'Failed' | 'Expired'
+  attempts: number
+  issuedAtUtc: string
+  ackedAtUtc: string | null
+  error: string | null
+  wasIdempotentReplay: boolean
+}
 
 export interface LookupOption {
   id: string
@@ -407,6 +489,95 @@ export const api = {
     return apiRequest<PairingTokenItem>(`/api/pairing-tokens/${id}/revoke`, {
       method: 'POST',
       body: {},
+    })
+  },
+
+  listSessions(params?: {
+    activeOnly?: boolean
+    deviceId?: string
+    memberId?: string
+  }): Promise<SessionItem[]> {
+    const query = new URLSearchParams()
+    if (params?.activeOnly) query.set('activeOnly', 'true')
+    if (params?.deviceId) query.set('deviceId', params.deviceId)
+    if (params?.memberId) query.set('memberId', params.memberId)
+    const qs = query.toString()
+    return apiRequest<SessionItem[]>(`/api/sessions${qs ? `?${qs}` : ''}`)
+  },
+
+  getSession(sessionId: string): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}`)
+  },
+
+  startSession(payload: StartSessionPayload): Promise<SessionItem> {
+    return apiRequest<SessionItem>('/api/sessions/start', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  extendSession(sessionId: string, payload: ExtendSessionPayload): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}/extend`, {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  moveSession(sessionId: string, targetDeviceId: string): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}/move`, {
+      method: 'POST',
+      body: { targetDeviceId },
+    })
+  },
+
+  pauseSession(sessionId: string): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}/pause`, {
+      method: 'POST',
+      body: {},
+    })
+  },
+
+  resumeSession(sessionId: string): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}/resume`, {
+      method: 'POST',
+      body: {},
+    })
+  },
+
+  endSession(
+    sessionId: string,
+    reason: SessionEndReason = 'OperatorClosed',
+  ): Promise<SessionItem> {
+    return apiRequest<SessionItem>(`/api/sessions/${sessionId}/end`, {
+      method: 'POST',
+      body: { reason },
+    })
+  },
+
+  listMembers(): Promise<MemberItem[]> {
+    return apiRequest<MemberItem[]>('/api/members')
+  },
+
+  sendDeviceCommand(
+    deviceId: string,
+    kind: DeviceCommandKind,
+    payload: { commandId?: string; text?: string; delaySeconds?: number } = {},
+  ): Promise<DeviceCommandDeliveryResult> {
+    const commandId =
+      payload.commandId ??
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    const body: Record<string, unknown> = { commandId }
+    if (kind === 'message') {
+      body.text = payload.text ?? ''
+    }
+    if (kind === 'restart' || kind === 'shutdown') {
+      body.delaySeconds = payload.delaySeconds ?? 10
+    }
+    return apiRequest<DeviceCommandDeliveryResult>(`/api/devices/${deviceId}/commands/${kind}`, {
+      method: 'POST',
+      body,
     })
   },
 }
