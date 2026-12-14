@@ -78,3 +78,39 @@ public sealed class ChangePasswordRequestValidator : AbstractValidator<ChangePas
             .WithMessage("New password must differ from current password.");
     }
 }
+
+public sealed class CreateUserRequestValidator : AbstractValidator<CreateUserRequest>
+{
+    public CreateUserRequestValidator()
+    {
+        RuleFor(x => x.Username)
+            .NotEmpty()
+            .Must(u => u is not null && u.Trim().Length is >= 3 and <= 64)
+            .WithMessage("Username must be between 3 and 64 characters.")
+            .Must(u => u is not null && AuthValidationRules.UsernameRegex().IsMatch(u.Trim()))
+            .WithMessage("Username may only contain letters, digits, dots, underscores, and hyphens.");
+
+        RuleFor(x => x.Password)
+            .NotEmpty()
+            .MinimumLength(8)
+            .MaximumLength(128);
+
+        RuleFor(x => x.Role)
+            .IsInEnum();
+    }
+}
+
+public sealed class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
+{
+    public UpdateUserRequestValidator()
+    {
+        RuleFor(x => x.Role)
+            .IsInEnum()
+            .When(x => x.Role.HasValue);
+
+        RuleFor(x => x.NewPassword)
+            .MinimumLength(8)
+            .MaximumLength(128)
+            .When(x => !string.IsNullOrEmpty(x.NewPassword));
+    }
+}

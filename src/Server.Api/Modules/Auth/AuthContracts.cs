@@ -48,3 +48,13 @@ public sealed record TwoFactorSetupResponse(
 public sealed record TwoFactorVerifyRequest(string Code);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+public sealed record CreateUserRequest(
+    string Username,
+    string Password,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<UserRole>))] UserRole Role);
+
+public sealed record UpdateUserRequest(
+    [property: JsonConverter(typeof(JsonStringEnumConverter<UserRole>))] UserRole? Role,
+    bool? IsActive,
+    string? NewPassword);

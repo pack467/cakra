@@ -146,6 +146,7 @@ public static class AuthModule
         .Produces<AntiforgeryTokenResponse>(StatusCodes.Status200OK);
 
         endpoints.MapAuthFlowEndpoints();
+        endpoints.MapUsersEndpoints();
 
         return endpoints;
     }
