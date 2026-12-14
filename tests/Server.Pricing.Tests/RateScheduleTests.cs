@@ -82,6 +82,49 @@ public class RateScheduleTests
         AssertLine(Assert.Single(quote.Lines), start, 60, 12_000);
     }
 
+    [Fact]
+    public void DefaultTimeZoneTriesIanaThenWindowsThenFixedUtcPlusSeven()
+    {
+        var ianaZone = TimeZoneInfo.CreateCustomTimeZone("Asia/Jakarta", TimeSpan.FromHours(7), "WIB", "WIB");
+        var windowsZone = TimeZoneInfo.CreateCustomTimeZone("SE Asia Standard Time", TimeSpan.FromHours(7), "WIB", "WIB");
+
+        var queriedForIana = new List<string>();
+        var first = PricingContext.ResolveDefaultTimeZone(id =>
+        {
+            queriedForIana.Add(id);
+            return id == "Asia/Jakarta" ? ianaZone : throw new TimeZoneNotFoundException(id);
+        });
+        Assert.Same(ianaZone, first);
+        Assert.Equal(["Asia/Jakarta"], queriedForIana);
+
+        var queriedForWindows = new List<string>();
+        var second = PricingContext.ResolveDefaultTimeZone(id =>
+        {
+            queriedForWindows.Add(id);
+            return id == "SE Asia Standard Time" ? windowsZone : throw new TimeZoneNotFoundException(id);
+        });
+        Assert.Same(windowsZone, second);
+        Assert.Equal(["Asia/Jakarta", "SE Asia Standard Time"], queriedForWindows);
+
+        var queriedForFallback = new List<string>();
+        var fallback = PricingContext.ResolveDefaultTimeZone(id =>
+        {
+            queriedForFallback.Add(id);
+            throw id == "Asia/Jakarta"
+                ? new TimeZoneNotFoundException(id)
+                : new InvalidTimeZoneException(id);
+        });
+        Assert.Equal(["Asia/Jakarta", "SE Asia Standard Time"], queriedForFallback);
+        Assert.Equal(TimeSpan.FromHours(7), fallback.BaseUtcOffset);
+        Assert.False(fallback.SupportsDaylightSavingTime);
+
+        // Fallback UTC+7 zone prices local WIB night band accurately (15:00 UTC = 22:00 WIB).
+        var nightBand = Band(2, 1, [DayOfWeek.Monday], new TimeOnly(22, 0), new TimeOnly(6, 0));
+        var startUtc = new DateTimeOffset(2026, 12, 14, 15, 0, 0, TimeSpan.Zero);
+        var quote = Engine.Estimate(WithBase(fallback, nightBand), startUtc, startUtc.AddHours(1));
+        Assert.Equal(12_000L, quote.Total.Rupiah);
+    }
+
     private static PricingContext WithBase(TimeZoneInfo zone, params TimeBand[] bands) =>
         new(PcClass.Regular, [new HourlyRate(1, 0, PcClass.Regular, Money.FromRupiah(6_000)), .. bands])
         {

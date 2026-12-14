@@ -22,7 +22,9 @@ public sealed record CouponUse(string Code, int Uses = 0);
 
 public sealed record PricingContext(PcClass PcClass, IReadOnlyList<PricingRule> Rules)
 {
-    private static readonly TimeZoneInfo Wib = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");
+    private static readonly string[] WibTimeZoneIds = ["Asia/Jakarta", "SE Asia Standard Time"];
+    private static readonly Lazy<TimeZoneInfo> Wib =
+        new(() => ResolveDefaultTimeZone(TimeZoneInfo.FindSystemTimeZoneById));
 
     public string? MemberLevel { get; init; }
 
@@ -30,5 +32,27 @@ public sealed record PricingContext(PcClass PcClass, IReadOnlyList<PricingRule> 
 
     public CouponUse? Coupon { get; init; }
 
-    public TimeZoneInfo TimeZone { get; init; } = Wib;
+    public TimeZoneInfo TimeZone { get; init; } = Wib.Value;
+
+    public static TimeZoneInfo ResolveDefaultTimeZone(Func<string, TimeZoneInfo> findTimeZone)
+    {
+        ArgumentNullException.ThrowIfNull(findTimeZone);
+
+        foreach (var id in WibTimeZoneIds)
+        {
+            try
+            {
+                return findTimeZone(id);
+            }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+            }
+        }
+
+        return TimeZoneInfo.CreateCustomTimeZone(
+            "UTC+07:00",
+            TimeSpan.FromHours(7),
+            "Western Indonesia Time",
+            "Western Indonesia Time");
+    }
 }
