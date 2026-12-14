@@ -226,3 +226,31 @@ Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Seluruh 3
   - **Tahap 23:** penambahan hash/tanda tangan pada `UpdateAvailable` (protokol v2) dan dukungan `Client.Updater`.
 
 Build .NET Debug dan Release lulus tanpa warning (0 warning, 0 error). Seluruh 381 tes .NET lulus (0 gagal, 0 dilewati), termasuk 21/21 `Client.Shell.Tests` (headless + Named Pipe Windows nyata) dan 53/53 `Client.Service.Tests`; filter `Category!=Postgres` (376/376) dan `Category=Postgres` (5/5) lulus. Coverlet mencatat logika inti `Client.Shell` (non-WPF/XAML) 91,73% (`765/834` baris; total assembly termasuk XAML/WebView2 host 56,04% line / 51,08% branch), `SessionStateMachine` `Client.Service` tetap 100,00% line & 100,00% branch, dan `Server.Pricing` 97,86% line (91,50% branch). Di `src/Web`, `npm run lint`, `npm test` (16/16), dan `npm run build` lulus. Uji jalan lokal 3 proses nyata (`Server.Api` + `Client.Service` + `Client.Shell --dev --windowed`) lulus seluruhnya: koneksi Named Pipe, pemetaan bundel offline `https://shell.cakra.local/index.html?shellRoute=%2Fclient%2Flock`, `Unlock` (`200 Acked`) -> `ActiveOverlay` (`/client/overlay`), `Message` (`200 Acked`) -> `ShowMessage`, dan `Lock` (`200 Acked`) -> `Closing -> Locked` secara berurutan (FIFO).
+
+## [11] Mesin Sesi & Billing Server (`Sessions` + `Pricing` + `Members` MVP) — RENCANA (15 Desember 2026)
+
+- **Perubahan skema DB & indeks konkurensi (`Server.Core` & `Server.Data`):**
+  - Enum domain di `Server.Core.Sessions`: `SessionType` (`PrepaidGuest`, `PostpaidGuest`, `Member`), `SessionEndReason` (`Logout`, `Expired`, `OperatorClosed`, `PowerLoss`), `PostpaidBillingStatus` (`NotApplicable`, `PendingPayment`, `Paid`, `Waived`), `SessionSegmentKind` (`Active`, `Paused`, `RecoveryGap`).
+  - Perluasan POCO `Session`: `Type`, `PrepaidCredit` (`Money`), `StartedByOperatorId`, `EndedByOperatorId`, `EndReason`, `PostpaidStatus`, `TenMinuteWarningSent`, `OneMinuteWarningSent`, `PricingAnomalyFlagged`, serta navigasi `Segments`.
+  - Tabel baru `session_segments` (`SessionSegment`): `id`, `session_id`, `sequence`, `device_id`, `pc_class`, `pricing_profile_id`, `started_at`, `ended_at`, `is_billable`, `kind`, `charged` (`Money`), `notes`.
+  - Unique filtered/partial index pada `sessions(device_id) WHERE status IN (0, 1, 2)` (`ix_sessions_active_device`) dan `sessions(member_id) WHERE member_id IS NOT NULL AND status IN (0, 1, 2)` (`ix_sessions_active_member`) untuk menjamin anti-sesi-ganda konkuren di SQLite & PostgreSQL.
+  - Migrasi EF Core baru (`AddSessionBillingAndSegments`) untuk `SqliteBillingDbContext` dan `PostgresBillingDbContext`; `has-pending-model-changes` wajib bersih. Kontrak `Shared` tidak diubah.
+- **Pemetaan `PricingRuleEntry -> PricingContext` (`Server.Api/Modules/Pricing`):**
+  - `PricingRuleMapper` & `IPricingContextLoader`: memetakan `PricingProfile` + `PricingRuleEntry` (`params_json`) serta `MemberLevel.DiscountPercent` menjadi `PricingContext` milik `Server.Pricing`.
+  - Validasi ketersediaan tarif per `PcClass` pada `StartSession`/`MoveSession` (menolak kelas PC tanpa tarif seperti `Console` dengan `422 Unprocessable Entity` `ProblemDetails`), dan fallback aman terkendali + `audit_log` + `AlertRaised` bila terjadi saat `EndSession`.
+- **Modul `Members` MVP (`Server.Api/Modules/Members`):**
+  - `MemberPinHashingService` (`PasswordHasher<Member>` PBKDF2 + dummy verification) dan `IWalletService`/`WalletService` berbasis `ledger_entries` append-only (`GetBalanceAsync` = `SUM(ledger_entries.amount)` tanpa kolom saldo mutable).
+  - Endpoint minimal MVP: `GET /api/members` (`CanOperate`), `POST /api/members` (`CanManage`), `GET /api/members/{id}/balance` (`CanOperate`), `POST /api/members/{id}/topup` (`CanOperate`).
+- **Modul `Sessions`, `SessionTicker`, Recovery, & Integrasi `ClientHub` (`Server.Api/Modules/Sessions` & `Devices`):**
+  - `ISessionService` / `SessionService`: `StartSession` (`PrepaidGuest`, `PostpaidGuest`, `Member`), `ExtendSession`, `MoveSession` (multi-segmen antar kelas PC), `PauseSession`/`ResumeSession`, `EndSession` (`Logout`/`Expired`/`OperatorClosed`/`PowerLoss`), `ListSessions`, `GetSession`.
+  - `ISessionRecoveryService`: saat startup server, tandai seluruh sesi `Active` menjadi `Recovering` (tutup segmen pra-mati-listrik pada `last_seen_at`, pertahankan `last_seen_at`).
+  - `SessionHeartbeatService` (lengkapi stub Tahap 08) & `IClientSessionGateway` (`HandleDeviceHelloAsync`, `HandleLoginRequestAsync` dengan `MemberPinRateLimiter` 5x/menit per `deviceId` berbasis `TimeProvider`, `HandleLogoutRequestAsync`).
+  - `SessionTicker` (`BackgroundService` tiap 5 detik berbasis `TimeProvider`): peringatan 10m & 1m sekali per ambang, auto-`EndSession(Expired)`, dan timeout `Recovering` > `RecoveryWindowMinutes` (3 menit) -> `EndSession(PowerLoss, endedAt = last_seen_at)`.
+  - Endpoint REST (`CanOperate`, CSRF wajib): `GET /api/sessions`, `GET /api/sessions/{id}`, `POST /api/sessions/start`, `POST /api/sessions/{id}/extend`, `POST /api/sessions/{id}/move`, `POST /api/sessions/{id}/pause`, `POST /api/sessions/{id}/resume`, `POST /api/sessions/{id}/end`.
+  - Sinkronisasi kecil di `Client.Service` (`ServerConnection` + `Worker`): meneruskan pesan penolakan `HubException` pada `LoginRequest`/`LogoutRequest` ke `Client.Shell` dan mengembalikan state ke `Locked`.
+- **Urutan sub-tugas:**
+  1. Perluas POCO `Session` + `SessionSegment`, konfigurasi EF + partial unique index, migrasi SQLite & PostgreSQL, dan tes `Server.Data.Tests`.
+  2. Bangun `PricingRuleMapper`/`IPricingContextLoader` + `MemberPinHashingService`/`IWalletService` + endpoint minimal `/api/members` + tes unit & integrasi.
+  3. Bangun `SessionService`, `SessionRecoveryService`, `SessionHeartbeatService`, `SessionTicker`, `MemberPinRateLimiter`, `IClientSessionGateway`, endpoint `/api/sessions`, integrasi `ClientHub`, serta sinkronisasi feedback `LoginRequest` di `Client.Service`.
+  4. Tambahkan tes unit, integrasi SQLite (`FakeTimeProvider` untuk semua 9 skenario wajib), dan tes integrasi PostgreSQL (`Category=Postgres`).
+  5. Verifikasi penuh (build Debug/Release, `has-pending-model-changes`, semua tes + filter CI, Coverlet, Web, uji jalan 3 proses nyata `Server.Api` + `Client.Service` + `Client.Shell --dev --windowed`, dokumentasi, push, & cek CI).
