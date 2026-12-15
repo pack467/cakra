@@ -23,3 +23,7 @@ test-results/
 *.tsbuildinfo
 *.local
 npm-debug.log*
+
+# Prompt lokal (tidak diunggah ke repo)
+Prompt AI Coder - Billing Warnet.md
+Prompt AI Coder - Website Cakra.md
